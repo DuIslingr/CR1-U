@@ -1749,6 +1749,13 @@ std::function<void(const std::string&, double)> progressWindow(const SetupGame& 
     auto bar = std::make_shared<std::unique_ptr<Progress>>();
     auto shown = std::make_shared<std::string>();
     return [g, what, bar, shown](const std::string& item, double f) {
+        // (a scripted setup - CRU_SETUP_ANSWERS, importCopy's - hands the bar's own steps back here: not again)
+        static bool inside = false;
+        if (inside) return;
+        struct Inside {
+            Inside() { inside = true; }
+            ~Inside() { inside = false; }
+        } in;
         if (!*bar) {
             SDL_InitSubSystem(SDL_INIT_VIDEO); // (before the game's window: SDL may not be up yet)
             *bar = std::make_unique<Progress>(g.title, what);
