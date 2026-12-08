@@ -96,6 +96,11 @@ For a copy kept elsewhere, use `--data <iOS data>`, `--vita <PCSG00497 folder>` 
 Options, Game; `--vita none` / `--android none` start without that add-on. If nothing is found,
 the program tells you where it looked.
 
+`--game <copy>` does what the first start's setup does without asking: any copy it takes (an
+`.ipa` or `.app`, a Vita dump or folder, the Android release's files) is copied into the game
+folder, once, then the game starts. `--prepare --game=<copy>` does only that, with no window, and
+prints its progress as `progress <0-1> <text>` lines (RecompLauncher's setup step).
+
 ### Fan translation
 
 metastigma's [Russian translation](https://forum.zoneofgames.ru/topic/72457-chaos-rings/) (a rePatch
@@ -111,6 +116,9 @@ Vita copy as the game shows its translated title screens too). `--translation <f
 **Settings and saves** live in your profile folder, not the game folder:
 `~/.local/share/preservation/ChaosRingsHD/` (Linux), `%APPDATA%\preservation\ChaosRingsHD\`
 (Windows), `~/Library/Application Support/preservation/ChaosRingsHD/` (macOS).
+Started from [RecompLauncher](https://recomplauncher.com), everything stays in the game's own data
+folder instead (`recompdata/`): settings, saves and the log in it, your copy and the game folder's
+places in its `game/`.
 
 All four ports (CR1:U, CRO-U, CR2-U, CR3-U) find their copies the same way.
 

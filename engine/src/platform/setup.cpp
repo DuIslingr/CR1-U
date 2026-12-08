@@ -185,6 +185,8 @@ std::string gb(double bytes) {
 struct Script {
     bool on = false;
     std::vector<std::string> left;
+    std::function<void(const std::string&, double)> progress; // (importCopy's: the bars, as they go)
+    std::string told;                                          // (importCopy's: the last thing it would tell)
 };
 Script& script() {
     static Script s = [] {
@@ -285,7 +287,7 @@ int ask(const SetupGame& g, const std::string& text, const std::vector<std::pair
     return hit;
 }
 void tell(const SetupGame& g, const std::string& text) {
-    if (script().on) return (void)SDL_Log("setup tells: %s", text.c_str());
+    if (script().on) return script().told = text, (void)SDL_Log("setup tells: %s", text.c_str());
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, g.title, text.c_str(), nullptr);
 }
 
@@ -406,6 +408,7 @@ struct Progress {
     Progress(const char* title, const std::string& what) : label(what) {
         if (script().on) { // (a test's: no window)
             SDL_Log("setup: %s", what.c_str());
+            if (script().progress) script().progress(label, 0);
             return;
         }
         if (SDL_CreateWindowAndRenderer(title, 520, 120, 0, &win, &r)) show(0, true);
@@ -415,7 +418,11 @@ struct Progress {
         if (win) SDL_DestroyWindow(win);
     }
     void show(double f, bool now = false) {
-        if (!r) return;
+        if (!r) { // (importCopy's: told as it goes, twice a second at most)
+            const Uint64 t = SDL_GetTicks();
+            if (script().on && script().progress && (now || t - last >= 500)) last = t, script().progress(label, std::clamp(f, 0.0, 1.0));
+            return;
+        }
         const Uint64 t = SDL_GetTicks();
         if (!now && t - last < 50) return;
         last = t;
@@ -1565,6 +1572,67 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
         }
         if (g.oneRelease && (!out.ios.empty() || !out.android.empty() || !out.vita.empty())) return true;
     }
+}
+
+bool importCopy(const SetupGame& g, const std::string& picked, const std::string& folder, SetupResult& out, std::string& why,
+                bool& notACopy, const std::function<void(const std::string&, double)>& progress) {
+    // the setup's own steps, answered as a player would: the release's button, the pick, Start
+    std::vector<std::string> answers;
+    notACopy = false;
+    auto filesIn = [](const std::string& dir, const char* pattern) {
+        std::vector<std::string> names;
+        int count = 0;
+        char** found = SDL_GlobDirectory(dir.c_str(), pattern, SDL_GLOB_CASEINSENSITIVE, &count);
+        for (int k = 0; found && k < count; ++k) names.push_back(dir + found[k]);
+        SDL_free(found);
+        std::sort(names.begin(), names.end());
+        return names;
+    };
+    if (isDir(picked)) {
+        const std::string p = withSlash(picked);
+        VitaInstall vita;
+        std::vector<std::string> android;
+        for (const char* pattern : {"*.obb", "*.apk", "*.apks", "*.xapk"})
+            for (const std::string& f : filesIn(p, pattern)) android.push_back(f);
+        if (findVitaInstall(p, g, vita)) answers = kArchives ? std::vector<std::string>{"3", "1", p} : std::vector<std::string>{"3", p};
+        else if (!android.empty() && (g.androidOk(p) || !androidFiles(g, android).empty())) {
+            std::string list;
+            for (const std::string& f : android) list += (list.empty() ? "" : "|") + f;
+            answers = {"2", list};
+        } else { // (iOS: the .app picked, one in it or in its Payload/, or its data folder itself)
+            std::string app = endsWith(p.substr(0, p.size() - 1), ".app") ? p : std::string();
+            for (const std::string& top : {p, p + "Payload/"})
+                for (const std::string& a : filesIn(top, "*.app"))
+                    if (app.empty() && isDir(a)) app = withSlash(a);
+            if (app.empty() && g.iosOk(p)) app = p;
+            if (!app.empty()) answers = {"1", app + "Info.plist"}; // (a file in it: the setup copies the .app it is in)
+        }
+    } else if (exists(picked)) {
+        const std::string kind = kindName(g, picked, 0); // (by what is in it, not its name)
+        if (endsWith(kind, ".ipa")) answers = {"1", picked};
+        else if (endsWith(kind, ".apk") || endsWith(kind, ".apks") || endsWith(picked, ".obb")) answers = {"2", picked};
+        else if (endsWith(kind, ".zip") || endsWith(kind, ".rar") || endsWith(kind, ".7z")) {
+            if (kArchives) answers = {"3", "2", picked};
+            else why = "This build can't unpack archives: unpack the Vita dump and choose its folder.";
+        }
+    } else why = "It isn't there any more: " + picked;
+    if (answers.empty()) {
+        notACopy = true;
+        if (why.empty())
+            why = std::string("Not a copy of ") + g.title + " this port reads: choose the iOS release's .ipa (or its .app), the Vita release (" + g.vitaId +
+                  ": a NoNpDrm dump, packed or as a folder) or a folder with the Android release's APK and OBB.";
+        return false;
+    }
+    answers.push_back("4");
+    Script& s = script();
+    const Script keep = s; // (CRU_SETUP_ANSWERS' own, put back after)
+    s.on = true, s.left = answers, s.progress = progress, s.told.clear();
+    const bool ran = runSetup(g, folder, std::string(), out);
+    const std::string told = s.told;
+    s = keep;
+    if (ran && (!out.ios.empty() || !out.android.empty() || !out.vita.empty())) return true;
+    why = told.empty() ? std::string("It couldn't be put in place in ") + folder : told;
+    return false;
 }
 
 namespace {
