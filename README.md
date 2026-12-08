@@ -1,5 +1,7 @@
 # CR1:U - Chaos Rings, reimplemented
 
+<a href="https://recomplauncher.com/game/cr1-u"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 CR1:U is a new, native version of *Chaos Rings* (Square Enix / Media.Vision, 2010) for Windows,
 macOS, Linux and Android. It was rebuilt from scratch by studying the iPad's *Chaos Rings HD*
 1.0.1, and it plays the whole game: field, story scenes, battles, menus and all 64 puzzle rooms,
