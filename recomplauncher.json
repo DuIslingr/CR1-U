@@ -1,0 +1,146 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "CR1-U",
+  "repo": "DuIslingr/CR1-U",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of Chaos Rings: the iOS .ipa, a PS Vita dump (.vpk, .zip, .rar, .7z or its folder), or the Android release's folder",
+      "help": "iPad Chaos Rings HD 1.0.1 or iPhone 2.2.0; the Vita's PCSG00497 (or the Prequel Trilogy's PCSG00457 with its add-on); or a folder with the Android 1.1.1 APK and its OBB. It's copied into the game's folder, so you can delete it afterwards.",
+      "formats": [
+        { "type": "file", "extensions": ["ipa", "vpk", "zip", "rar", "7z", "apk", "apks", "xapk"] },
+        { "type": "folder" }
+      ]
+    }
+  ],
+  "start": {
+    "program": ["chaosrings.exe", "CR1-U-x86_64.AppImage", "chaosrings.app", "chaosrings"]
+  },
+  "prepare": {
+    "program": ["chaosrings.exe", "CR1-U-x86_64.AppImage", "chaosrings.app", "chaosrings"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Copying the game's files from your copy",
+    "done": ["{data}/game/prepared.txt"],
+    "keeps_copy": true
+  },
+  "saves": ["{data}/*.dat", "{data}/settings.ini"],
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/settings.ini" }]
+    }
+  ],
+  "folders": {
+    "game": [{ "path": "{data}/game" }],
+    "logs": [{ "path": "{data}" }]
+  },
+  "actions": [
+    {
+      "id": "game",
+      "label": "Open Game Folder",
+      "help": "Your copy's files, and the folders for HD textures and models, your own fonts, FSR 4's files and the fan translation.",
+      "open": "game"
+    }
+  ],
+  "groups": [{ "id": "Display" }, { "id": "Game" }],
+  "settings": [
+    {
+      "id": "window", "label": "Window", "group": "Display",
+      "help": "Borderless fills your screen at the desktop's resolution. F11 or Alt+Enter switches in the game too.",
+      "choices": [
+        { "label": "Windowed", "set": { "display": "0" } },
+        { "label": "Borderless", "set": { "display": "2" } },
+        { "label": "Fullscreen", "set": { "display": "1" } }
+      ],
+      "defaults": { "display": "0" }
+    },
+    {
+      "id": "widescreen", "label": "Screen", "group": "Display",
+      "help": "4:3 is the original's. Wide keeps the menus at the screen's edges, as the later widescreen release does.",
+      "choices": [
+        { "label": "4:3", "set": { "widescreen": "0" } },
+        { "label": "Wide", "set": { "widescreen": "1" } }
+      ],
+      "defaults": { "widescreen": "0" }
+    },
+    {
+      "id": "painted_rooms", "label": "Painted Rooms", "group": "Display",
+      "help": "Fill zooms the painted rooms to cover a wide screen.",
+      "choices": [
+        { "label": "Original", "set": { "painted_fill": "0" } },
+        { "label": "Fill", "set": { "painted_fill": "1" } }
+      ],
+      "defaults": { "painted_fill": "0" }
+    },
+    {
+      "id": "layout", "label": "Layout", "group": "Display",
+      "help": "Which release's screen layout. Auto takes your copy's own.",
+      "choices": [
+        { "label": "Auto", "set": { "layout": "0" } },
+        { "label": "iPad", "set": { "layout": "1" } },
+        { "label": "iPhone", "set": { "layout": "2" } },
+        { "label": "Android", "set": { "layout": "3" } }
+      ],
+      "defaults": { "layout": "0" }
+    },
+    {
+      "id": "frame_rate", "label": "Frame Rate", "group": "Display",
+      "help": "The game runs at its own 20 steps a second either way; the port draws the movement in between.",
+      "choices": [
+        { "label": "30", "set": { "frame_limit": "30" } },
+        { "label": "60", "set": { "frame_limit": "60" } },
+        { "label": "120", "set": { "frame_limit": "120" } },
+        { "label": "144", "set": { "frame_limit": "144" } },
+        { "label": "Unlimited", "set": { "frame_limit": "0" } }
+      ],
+      "defaults": { "frame_limit": "60" }
+    },
+    {
+      "id": "vsync", "label": "VSync", "group": "Display",
+      "choices": [
+        { "label": "On", "set": { "vsync": "1" } },
+        { "label": "Off", "set": { "vsync": "0" } }
+      ],
+      "defaults": { "vsync": "1" }
+    },
+    {
+      "id": "confirm", "label": "Confirm Button", "group": "Game",
+      "help": "Circle confirms in the Japanese release, as the Vita's does. Cross swaps them round.",
+      "choices": [
+        { "label": "Circle (B on Xbox)", "set": { "pad_confirm": "east" } },
+        { "label": "Cross (A on Xbox)", "set": { "pad_confirm": "south" } }
+      ],
+      "defaults": { "pad_confirm": "east" }
+    },
+    {
+      "id": "field_speed", "label": "Field Speed", "group": "Game",
+      "help": "Walking on the field only: scenes, talk and menus keep their pace.",
+      "choices": [
+        { "label": "Off", "set": { "field_speed": "1" } },
+        { "label": "2x", "set": { "field_speed": "2" } },
+        { "label": "3x", "set": { "field_speed": "3" } },
+        { "label": "4x", "set": { "field_speed": "4" } },
+        { "label": "5x", "set": { "field_speed": "5" } }
+      ],
+      "defaults": { "field_speed": "1" }
+    },
+    {
+      "id": "battle_speed", "label": "Battle Speed", "group": "Game",
+      "help": "Battles only: scenes, talk and menus keep their pace.",
+      "choices": [
+        { "label": "Off", "set": { "battle_speed": "1" } },
+        { "label": "2x", "set": { "battle_speed": "2" } },
+        { "label": "3x", "set": { "battle_speed": "3" } },
+        { "label": "4x", "set": { "battle_speed": "4" } },
+        { "label": "5x", "set": { "battle_speed": "5" } }
+      ],
+      "defaults": { "battle_speed": "1" }
+    }
+  ],
+  "system": {
+    "linux": { "glibc": "2.35" },
+    "macos": { "version": "11" }
+  }
+}
