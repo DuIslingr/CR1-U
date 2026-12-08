@@ -445,9 +445,14 @@ constexpr int kResolutions[][2] = {{1024, 768}, {1152, 768}, {1280, 720}, {1280,
                                    {1920, 1080}, {1920, 1440}, {2560, 1440}, {2880, 2160}, {3200, 1800}, {3840, 2160}};
 constexpr int kRenderScales[] = {50, 67, 75, 100, 125, 150, 200};
 
+// `key` ("\nname="): where its value starts, on the first line too (a file the launcher started) - none: null
+const char* keyAt(const char* text, const char* key) {
+    if (const char* at = SDL_strstr(text, key)) return at + SDL_strlen(key);
+    return key[0] == '\n' && SDL_strncmp(text, key + 1, SDL_strlen(key + 1)) == 0 ? text + SDL_strlen(key + 1) : nullptr;
+}
 int keyValue(const char* text, const char* key, int fallback) {
-    const char* at = SDL_strstr(text, key);
-    return at ? SDL_atoi(at + SDL_strlen(key)) : fallback;
+    const char* at = keyAt(text, key);
+    return at ? SDL_atoi(at) : fallback;
 }
 
 void loadVideo(App& app, const char* text) {
@@ -484,7 +489,7 @@ void loadVideo(App& app, const char* text) {
     app.environmentEffects = keyValue(text, "\nenvironment_effects=", app.environmentEffects) != 0;
     app.lockOrientation = keyValue(text, "\nlock_orientation=", app.lockOrientation) != 0;
     app.lockLandscapeFlipped = keyValue(text, "\nlock_landscape_flipped=", app.lockLandscapeFlipped) != 0;
-    if (const char* at = SDL_strstr(text, "\npad_confirm=")) app.padConfirmEast = SDL_strncmp(at + 13, "south", 5) != 0;
+    if (const char* at = keyAt(text, "\npad_confirm=")) app.padConfirmEast = SDL_strncmp(at, "south", 5) != 0;
     app.fieldSpeed = std::clamp(keyValue(text, "\nfield_speed=", app.fieldSpeed), 1, 5);
     app.battleSpeed = std::clamp(keyValue(text, "\nbattle_speed=", app.battleSpeed), 1, 5);
 }
