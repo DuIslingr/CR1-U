@@ -50,6 +50,11 @@ std::string dataIn(const std::string& dir) {
 
 std::vector<std::string> gameFolders() {
     std::vector<std::string> out;
+    if (const std::string launcher = launcherDataDir(); !launcher.empty()) { // (RecompLauncher's: its game/ alone - nothing beside the program)
+        const std::string g = launcher + "game/";
+        SDL_CreateDirectory(g.c_str());
+        return {g};
+    }
     auto add = [&](const std::string& p) {
         if (p.empty()) return;
         const std::string d = withSlash(p);
@@ -145,7 +150,13 @@ std::string modelsFolder(const char* which) {
     return (g.empty() ? std::string() : g.front()) + "models/" + which + "/";
 }
 
+std::string launcherDataDir() {
+    const char* d = SDL_getenv("RECOMPLAUNCHER_DATA");
+    return d && *d ? withSlash(d) : std::string();
+}
+
 std::string saveDir() {
+    if (const std::string launcher = launcherDataDir(); !launcher.empty()) return launcher;
     char* pref = SDL_GetPrefPath("preservation", kProfile);
     std::string out = pref ? withSlash(pref) : std::string("./");
     SDL_free(pref);

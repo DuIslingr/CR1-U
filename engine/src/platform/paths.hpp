@@ -48,4 +48,10 @@ std::string modelsFolder(const char* which);
 // Writable per-user directory for saves and settings (ends with a separator).
 std::string saveDir();
 
+// RecompLauncher's data folder for this game (RECOMPLAUNCHER_DATA, set when the launcher starts it;
+// ends with a separator), "" when not started by it. Then everything the port writes goes there and
+// nowhere else: saveDir() is that folder (saves, settings.ini, the log), its cache/ the Vulkan
+// pipelines, and the one game folder is its game/ (the copy's ios/, android/, vita/ and the rest)
+std::string launcherDataDir();
+
 } // namespace cr

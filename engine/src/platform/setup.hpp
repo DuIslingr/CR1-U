@@ -59,6 +59,15 @@ struct SetupResult {
 // (then Continue), and Look again takes what was copied in meanwhile (CRU_SETUP_PHONE: that on a PC)
 bool runSetup(const SetupGame& game, const std::string& folder, const std::string& fallback, SetupResult& out);
 
+// The same without a window or a question (a launcher's setup step, --game): `picked` - an .ipa or
+// an unpacked .app, a Vita release (a folder, or a dump packed as .vpk / .zip / .rar / .7z), the
+// Android release (an .apks / .xapk, an APK with its OBB beside it, or a folder holding them) -
+// put in place in `folder` as runSetup puts it, told by what is in it. `progress` gets each step's
+// text and 0 .. 1 as it goes. False: nothing new in place, `why` says why in one line (`notACopy`:
+// it isn't any release the port reads)
+bool importCopy(const SetupGame& game, const std::string& picked, const std::string& folder, SetupResult& out, std::string& why,
+                bool& notACopy, const std::function<void(const std::string&, double)>& progress);
+
 // A NoNpDrm dump copied by hand into the game folder's vita/ (a phone's way: no dialogs there) - its
 // folder as it was dumped (app/, addcont/ beside it), the app folder or ux0 -, its files still
 // encrypted: decrypted into vita/<id>/ (the trilogy's PCSG00457/) as runSetup would, with a progress

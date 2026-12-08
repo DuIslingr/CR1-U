@@ -21,8 +21,22 @@
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
 #include <cstdio>
+#include <filesystem>
+#include <functional>
+#include <memory>
 #include <SDL3/SDL_main.h>
 #include "app/app.hpp"
+#include "platform/atomic_file.hpp"
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <share.h>
+#include <sys/stat.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 namespace crapp {
 
@@ -539,7 +553,130 @@ static cr::SetupGame crSetupGame() {
     return setup;
 }
 
+// --game <copy> (or --game=<copy>): the player's copy given - any one the first start's setup takes
+// (cr::importCopy) -, put in place in the game folder before the start finds it, once: prepared.txt
+// there names what it came from, so a start again with the same copy goes straight on. With
+// --prepare, RecompLauncher's setup step: that alone, without a window or a question, its progress
+// as `progress <0-1> <text>` lines on stdout, exit 0 set up (or already), else 1 with the reason
+// last (`wrong-input game ...` when it isn't a copy of the game). Under RecompLauncher the game
+// folder is its data folder's game/ (cr::gameFolders)
+static const char* gameArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (SDL_strncmp(argv[i], "--game=", 7) == 0) return argv[i] + 7;
+        if (SDL_strcmp(argv[i], "--game") == 0 && i + 1 < argc) return argv[i + 1];
+    }
+    return nullptr;
+}
+
+namespace {
+// one setup at a time: a lock the system lets go of when the run ends, however it ends
+struct PrepareLock {
+    bool held = false;
+    int fd = -1;
+    explicit PrepareLock(const std::string& path) {
+#ifdef _WIN32
+        held = _wsopen_s(&fd, std::filesystem::u8path(path).wstring().c_str(), _O_CREAT | _O_RDWR, _SH_DENYRW, _S_IREAD | _S_IWRITE) == 0 && fd >= 0;
+#else
+        fd = ::open(path.c_str(), O_CREAT | O_RDWR, 0644);
+        held = fd >= 0 && ::flock(fd, LOCK_EX | LOCK_NB) == 0;
+#endif
+    }
+    ~PrepareLock() {
+#ifdef _WIN32
+        if (fd >= 0) _close(fd);
+#else
+        if (fd >= 0) ::close(fd);
+#endif
+    }
+};
+
+// what a copy is, as prepared.txt keeps it: its path, and a file's size and time
+std::string copyIdentity(const std::string& copy) {
+    SDL_PathInfo info{};
+    if (!SDL_GetPathInfo(copy.c_str(), &info)) return {};
+    std::string id = "copy=" + copy + "\n";
+    if (info.type == SDL_PATHTYPE_FILE) id += "size=" + std::to_string(info.size) + "\nmodified=" + std::to_string(info.modify_time) + "\n";
+    return id;
+}
+
+// 1 put in place now, 0 there already, -1 not (`why`; `notACopy` it isn't a copy of the game)
+int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, const std::function<void(const std::string&, double)>& progress) {
+    namespace fs = std::filesystem;
+    notACopy = false;
+    const std::vector<std::string> g = cr::gameFolders();
+    if (g.empty()) return why = "No game folder to set the copy up in.", -1;
+    const std::string folder = g.front();
+    std::error_code ec;
+    fs::create_directories(fs::u8path(folder), ec);
+    std::unique_ptr<PrepareLock> lock;
+    if (locked) {
+        lock = std::make_unique<PrepareLock>(folder + "prepare.lock");
+        if (!lock->held) return why = "Another setup of the game is running. Let it finish, then try again.", -1;
+        // (a run cut short - cancelled, the PC turned off -: its half-made folders gone)
+        for (const char* kind : {"ios", "android", "vita", "translation"}) {
+            const fs::path dir = fs::u8path(folder + kind);
+            if (!fs::is_directory(dir, ec)) continue;
+            for (const fs::directory_entry& e : fs::directory_iterator(dir, ec)) {
+                const std::string name = e.path().filename().u8string();
+                if ((name.size() > 5 && name.compare(name.size() - 5, 5, ".part") == 0) || name == ".unpack" || name == ".addon.part") fs::remove_all(e.path(), ec);
+            }
+        }
+        fs::remove_all(fs::u8path(folder + ".picked"), ec);
+    }
+    const std::string doneFile = folder + "prepared.txt";
+    std::string was;
+    if (char* text = static_cast<char*>(SDL_LoadFile(doneFile.c_str(), nullptr))) was = text, SDL_free(text);
+    const char* noArgs[] = {"chaosrings"};
+    const bool inPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || !cr::releaseFolders("vita").empty() || !cr::releaseFolders("android").empty();
+    const std::string identity = copy ? copyIdentity(copy) : std::string();
+    if (!was.empty() && inPlace && (!copy || was == identity)) return 0;
+    if (!copy) return why = "Your copy of Chaos Rings isn't set up yet. Choose it again.", -1;
+    SDL_RemovePath(doneFile.c_str()); // (not done until this run is)
+    if (progress) progress("Checking your copy ...", 0); // (before the setup's steps: a start's window opens here)
+    cr::SetupResult got;
+    if (!cr::importCopy(crSetupGame(), copy, folder, got, why, notACopy, progress)) return -1;
+    std::string error;
+    if (!crstorage::replaceFile(doneFile, identity, &error)) SDL_Log("setup: %s: %s", doneFile.c_str(), error.c_str());
+    SDL_Log("setup: from %s - iOS %s, Android %s, Vita %s", copy, got.ios.c_str(), got.android.c_str(), got.vita.c_str());
+    return 1;
+}
+
+SDL_AppResult runPrepare(const char* copy) {
+    auto say = [](double f, const std::string& text) {
+        std::printf("progress %.3f %s\n", f, text.c_str());
+        std::fflush(stdout);
+    };
+    say(0, copy ? "Setting up your copy" : "Checking the game");
+    std::string why;
+    bool notACopy = false;
+    const int got = setUpCopy(copy, true, why, notACopy, [&](const std::string& what, double f) { say(f, what); });
+    if (got >= 0) {
+        say(1, got ? "Your copy is set up" : "Already set up");
+        return SDL_APP_SUCCESS;
+    }
+    std::printf("%s%s\n", notACopy ? "wrong-input game " : "", why.c_str());
+    std::fflush(stdout);
+    return SDL_APP_FAILURE;
+}
+} // namespace
+
 SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) // (RecompLauncher's setup step: nothing else of a start)
+        if (SDL_strcmp(argv[i], "--prepare") == 0) return runPrepare(gameArg(argc, argv));
+    if (const char* copy = gameArg(argc, argv)) { // (a copy given: in place before it is looked for)
+        static bool done = false; // (once: not again when the start runs again after the setup)
+        if (!done) {
+            done = true;
+            std::string why;
+            bool notACopy = false;
+            auto bar = cr::progressWindow(crSetupGame(), "CR1:U -"); // (opened when there is something to do)
+            if (setUpCopy(copy, true, why, notACopy, [&](const std::string& what, double f) { bar(what, f); }) < 0) {
+                bar = nullptr;
+                SDL_Log("--game %s: %s", copy, why.c_str());
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chaos Rings", why.c_str(), nullptr);
+            }
+        }
+    }
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetAppMetadata("Chaos Rings HD (reimplementation)", "0.1", "local.preservation.chaosrings");
     startLogFile(argc, argv);
@@ -805,8 +942,13 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
             for (int i = 1; i < argc; ++i)
                 for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models"})
                     if (SDL_strcmp(argv[i], f) == 0) kept = false;
+            const std::string launcher = cr::launcherDataDir(); // (RecompLauncher's: in its cache/, which save backups leave out)
+            const bool ownDir = SDL_getenv("CR_SAVE_DIR") && *SDL_getenv("CR_SAVE_DIR");
             if (const char* pc = SDL_getenv("CR_PIPELINE_CACHE")) cr::setPipelineCacheFile(pc);
-            else cr::setPipelineCacheFile(kept ? userDir() + "vulkan-pipelines.bin" : std::string());
+            else if (kept && !launcher.empty() && !ownDir) {
+                SDL_CreateDirectory((launcher + "cache").c_str());
+                cr::setPipelineCacheFile(launcher + "cache/vulkan-pipelines.bin");
+            } else cr::setPipelineCacheFile(kept ? userDir() + "vulkan-pipelines.bin" : std::string());
         }
         if (app->renderer.init(app->window, b)) {
             app->rendererReady = true;
