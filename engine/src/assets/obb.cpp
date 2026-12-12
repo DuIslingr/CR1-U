@@ -166,7 +166,7 @@ bool ObbArchive::readDexFromApk(const std::string& apk, std::vector<uint8_t>& de
     if (eocd == std::string::npos) return fail("not a zip (APK)");
     const uint16_t count = u16(z, eocd + 10);
     size_t at = u32(z, eocd + 16);
-    for (uint16_t k = 0; k < count && u32(z, at) == 0x02014b50; ++k) {
+    for (uint16_t k = 0; k < count && at + 46 <= z.size() && u32(z, at) == 0x02014b50; ++k) {
         const uint16_t method = u16(z, at + 10), nameLen = u16(z, at + 28), extra = u16(z, at + 30), comment = u16(z, at + 32);
         const uint32_t csize = u32(z, at + 20), usize = u32(z, at + 24), local = u32(z, at + 42);
         const std::string name(reinterpret_cast<const char*>(z.data()) + at + 46, std::min<size_t>(nameLen, z.size() - at - 46));

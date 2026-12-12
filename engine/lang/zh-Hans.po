@@ -536,12 +536,12 @@ msgid "Any file"
 msgstr "任意文件"
 
 #: src/platform/setup.cpp
-msgid "can't be read"
-msgstr "无法读取"
-
-#: src/platform/setup.cpp
 msgid "not a zip (no central directory) - an .ipa is one"
 msgstr "不是zip文件（没有中央目录），而.ipa应为zip"
+
+#: src/platform/setup.cpp
+msgid "can't be read"
+msgstr "无法读取"
 
 #: src/platform/setup.cpp
 msgid "its directory is past its end"

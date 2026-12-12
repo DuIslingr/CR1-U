@@ -534,11 +534,11 @@ msgid "Any file"
 msgstr ""
 
 #: src/platform/setup.cpp
-msgid "can't be read"
+msgid "not a zip (no central directory) - an .ipa is one"
 msgstr ""
 
 #: src/platform/setup.cpp
-msgid "not a zip (no central directory) - an .ipa is one"
+msgid "can't be read"
 msgstr ""
 
 #: src/platform/setup.cpp

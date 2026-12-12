@@ -559,12 +559,12 @@ msgid "Any file"
 msgstr "Cualquier archivo"
 
 #: src/platform/setup.cpp
-msgid "can't be read"
-msgstr "no se puede leer"
-
-#: src/platform/setup.cpp
 msgid "not a zip (no central directory) - an .ipa is one"
 msgstr "no es un zip (sin directorio central), y un .ipa lo es"
+
+#: src/platform/setup.cpp
+msgid "can't be read"
+msgstr "no se puede leer"
 
 #: src/platform/setup.cpp
 msgid "its directory is past its end"
