@@ -13,31 +13,20 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# SDL3: use the system package when present (Linux, Homebrew), otherwise fetch and build it from source
-# (macOS without a package manager, Android, iOS). Windows always builds its own, from SDL's development
-# branch at 59ccf612 (2026-11-14): the Flydigi Vader 4 Pro, wired and through its receiver, isn't found with
-# 3.4.20 - not with its HIDAPI Flydigi driver off either (CRO-U #4) -, and works with that commit, as the
-# metastigma fork has it and its user verified (metastigma/CRO-U-metastigma#42, #45): the Flydigi XInput
-# detection and ignored-devices fixes after 3.4.20 are there. Back to a release once one carries them.
-if(NOT WIN32)
-    find_package(SDL3 CONFIG QUIET)
-endif()
-if(NOT SDL3_FOUND)
-    include(FetchContent)
-    if(WIN32)
-        FetchContent_Declare(SDL3
-            GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-            GIT_TAG 59ccf612c1ee00e3845947503ead7da3f46f6615)
-    else()
-        FetchContent_Declare(SDL3
-            GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-            GIT_TAG release-3.4.20  # the stable SDL3 of 2026-11 (as the Linux packages carry)
-            GIT_SHALLOW TRUE)
-    endif()
-    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-    set(SDL_STATIC ON CACHE BOOL "" FORCE)
-    FetchContent_MakeAvailable(SDL3)
-endif()
+# SDL3: built from source on every platform, from SDL's development branch at 59ccf612
+# (2026-11-14, SDL 3.5.0): the Flydigi Vader 4 Pro, wired and through its receiver, isn't found with 3.4.20 - not
+# with its HIDAPI Flydigi driver off either (CRO-U #4) -, and works with that commit, as the metastigma fork has it
+# and its user verified (metastigma/CRO-U-metastigma#42, #45): SDL's Flydigi XInput detection and ignored-devices
+# fixes after 3.4.20. Windows since 2026-11-14, every platform since 2026-11-20, so all controllers get the same
+# SDL; the system's package isn't used (Linux distributions carry 3.4). Android's Java glue comes from the same
+# commit (android/SDL, which needs compileSdk 36). Back to a release once one carries the fixes
+include(FetchContent)
+FetchContent_Declare(SDL3
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+    GIT_TAG 59ccf612c1ee00e3845947503ead7da3f46f6615)
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(SDL3)
 
 # Core library: everything that is not the app entry point, so tools can reuse it.
 # The port's own interface text in other languages (platform/ui_text.hpp): lang/<code>.po built in

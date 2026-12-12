@@ -258,7 +258,7 @@ cmake --build build
 build/chaosrings
 ```
 
-You need a C++17 compiler; CMake downloads and builds SDL3 if it isn't installed. Vulkan 1.3 is
+You need a C++17 compiler; CMake downloads and builds SDL3 (3.5.0, commit 59ccf612) itself. Vulkan 1.3 is
 the default renderer (OpenGL 3.3 / ES 3.0 with `--renderer gl`, or when Vulkan can't start). Put
 your copy in `engine/build/` (or wherever you start it from) as described above.
 

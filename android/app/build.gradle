@@ -1,6 +1,6 @@
 // The APK: the engine's libmain.so (SDL3 linked in, built from source) and SDL's own Java glue
 // (its android-project's org.libsdl.app, from the same SDL source: SDL3_SOURCE_DIR, else
-// android/SDL - a checkout of the tag engine/CMakeLists.txt fetches).
+// android/SDL - a checkout of the commit engine/CMakeLists.txt fetches).
 plugins {
     id 'com.android.application'
 }
@@ -12,7 +12,7 @@ def crVersion = (file("${rootDir}/../engine/CMakeLists.txt").text =~ /set\(CR_VE
 
 android {
     namespace 'local.preservation.chaosrings'
-    compileSdk 35
+    compileSdk 36 // (SDL 3.5's Java glue calls API 36's Display.getHighestHdrSdrRatio, behind a version check)
     if (project.hasProperty('ndkVersion')) ndkVersion project.property('ndkVersion')
 
     defaultConfig {
