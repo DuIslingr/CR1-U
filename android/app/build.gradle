@@ -6,6 +6,9 @@ plugins {
 }
 
 def sdlDir = System.getenv('SDL3_SOURCE_DIR') ?: "${rootDir}/SDL"
+// The version: engine/CMakeLists.txt's CR_VERSION (x.y.z), so a release bumps it in one place; the
+// version code x * 10000 + y * 100 + z, above every earlier build's (11)
+def crVersion = (file("${rootDir}/../engine/CMakeLists.txt").text =~ /set\(CR_VERSION "(\d+)\.(\d+)\.(\d+)"/)[0]
 
 android {
     namespace 'local.preservation.chaosrings'
@@ -16,8 +19,8 @@ android {
         applicationId 'local.preservation.chaosrings'
         minSdk 24
         targetSdk 35
-        versionCode 11
-        versionName '0.5.0'
+        versionCode crVersion[1].toInteger() * 10000 + crVersion[2].toInteger() * 100 + crVersion[3].toInteger()
+        versionName "${crVersion[1]}.${crVersion[2]}.${crVersion[3]}"
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
         externalNativeBuild {
             cmake {
