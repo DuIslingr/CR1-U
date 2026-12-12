@@ -17,7 +17,8 @@ struct NodePose {
     float s[3];
 };
 // Every node's local transform for `action` at `time` (frames); a null action gives the rest pose
-void computeLocalPoses(const Skeleton& skel, const Action* action, float time, std::vector<NodePose>& out);
+void computeLocalPoses(const Skeleton& skel, const Action* action, float time, std::vector<NodePose>& out,
+                       float loopStart = -1.0f, float loopEnd = -1.0f);
 
 // _mdl_set_act_motion's cross-fade: every motion change runs both actions for kFrames (2 at every
 // call site) with the new one weighted k / kFrames: one frame half and half - the old motion running
@@ -70,13 +71,16 @@ struct MotionBlend {
 // Local poses / world matrices for `from` at `fromTime` and `to` at `toTime` blended with `to` weighted
 // `toWeight` (__mceActionSegment_calcBlendTransform)
 void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fromTime, const Action* to, float toTime,
-                              float toWeight, std::vector<NodePose>& out);
+                              float toWeight, std::vector<NodePose>& out, float fromLoopStart = -1.0f, float fromLoopEnd = -1.0f,
+                              float toLoopStart = -1.0f, float toLoopEnd = -1.0f);
 void computeBlendedWorld(const Skeleton& skel, const Action* from, float fromTime, const Action* to, float toTime, float toWeight,
-                         std::vector<Mat4>& world);
+                         std::vector<Mat4>& world, float fromLoopStart = -1.0f, float fromLoopEnd = -1.0f,
+                         float toLoopStart = -1.0f, float toLoopEnd = -1.0f);
 
 // World matrices of every skeleton node for `action` at `time` (frames).
 // A null action gives the rest pose; an action animates its first segments' nodes.
-void computeWorld(const Skeleton& skel, const Action* action, float time, std::vector<Mat4>& world);
+void computeWorld(const Skeleton& skel, const Action* action, float time, std::vector<Mat4>& world,
+                  float loopStart = -1.0f, float loopEnd = -1.0f);
 
 // True if `action` has more segments than the skeleton has nodes and those past the last node are empty.
 bool emptyTail(const Skeleton& skel, const Action& action);

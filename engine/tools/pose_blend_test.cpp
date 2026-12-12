@@ -86,6 +86,33 @@ int main() {
     cr::Action keyedTail = spin;
     keyedTail.segments[12] = keyedTail.segments[3];
     bad += cr::emptyTail(s12, keyedTail);
-    std::printf("pose blend: weighted sum, slerp, 2-frame change, changes in the frame, cuts, sub-frame steps, empty tail; %d problems\n", bad);
+
+    // A looping track's last partial frame interpolates back toward loopStart,
+    // never into the action's non-looping tail (the battle wing / weapon snap).
+    cr::Action loop;
+    loop.duration = 5;
+    loop.segments.resize(1);
+    cr::Track move;
+    move.type = 1, move.comps = 3;
+    for (float f : {0.0f, 5.0f}) {
+        cr::Key k;
+        k.time = f, k.mode = 1, k.n = 1;
+        k.v[0] = f;
+        move.keys.push_back(k);
+    }
+    loop.segments[0].push_back(move);
+    float sample[4] = {};
+    bad += !cr::evaluateTrackLooped(move, 3.5f, 1.0f, 4.0f, sample) || !near(sample[0], 2.0f);
+    bad += !cr::evaluateTrackLooped(move, 4.0f, 1.0f, 4.0f, sample) || !near(sample[0], 1.0f);
+    bad += !cr::evaluateTrackLooped(move, 4.5f, 1.0f, 4.0f, sample) || !near(sample[0], 1.5f);
+    cr::computeLocalPoses(sk, &loop, 3.5f, p, 1.0f, 4.0f);
+    bad += !near(p[0].t[0], 2.0f);
+    cr::computeLocalPoses(sk, &loop, 4.5f, p, 1.0f, 4.0f);
+    bad += !near(p[0].t[0], 1.5f);
+    // During a change, the incoming action's loop range is applied independently of the old pose.
+    cr::computeBlendedLocalPoses(sk, &loop, 3.5f, &loop, 4.5f, 0.5f, p, -1.0f, -1.0f, 1.0f, 4.0f);
+    bad += !near(p[0].t[0], 2.5f);
+
+    std::printf("pose blend: weighted sum, slerp, 2-frame change, changes in the frame, cuts, sub-frame steps, loop boundary, empty tail; %d problems\n", bad);
     return bad ? 1 : 0;
 }

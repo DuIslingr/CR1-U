@@ -38,5 +38,8 @@ bool parseMca(const uint8_t* data, size_t size, size_t pos, std::vector<Action>&
 
 // Evaluates a track at `time` into out[comps]. Returns false if the result is unusable.
 bool evaluateTrack(const Track& track, float time, float* out);
+// As above, but interpolates the last loop frame toward loopStart instead of sampling the
+// non-looping continuation after loopEnd. Times at or beyond loopEnd wrap into the loop.
+bool evaluateTrackLooped(const Track& track, float time, float loopStart, float loopEnd, float* out);
 
 } // namespace cr

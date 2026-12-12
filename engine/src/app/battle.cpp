@@ -123,6 +123,26 @@ float actorDuration(App& app, const App::Battle::Actor& a) {
     return a.action >= 0 && a.action < int(lm.actions.size()) ? lm.actions[size_t(a.action)].duration : 0.0f;
 }
 
+// The frames an actor's action loops over as stepBattle wraps it (mdl_set_act_motion_loop's, else the slot's,
+// else the whole clip), for its pose between two steps: the loop's last frame blends toward its first, not into
+// the clip's frames past the loop. Only a looping action (then -1); held ones (-2 / -3) never wrap
+// (metastigma's fork, PR #12)
+void actorLoopRange(App& app, const App::Battle::Actor& a, float& start, float& end) {
+    start = end = -1.0f;
+    if (a.then != -1) return;
+    if (a.loopTo > a.loopFrom) {
+        start = float(a.loopFrom), end = float(a.loopTo);
+        return;
+    }
+    const cr::BattleAnim anim = app.battleData.anim(a.modelId, a.slot);
+    if (anim.loopEnd > anim.loopStart) {
+        start = float(anim.loopStart), end = float(anim.loopEnd);
+        return;
+    }
+    const float duration = actorDuration(app, a);
+    if (duration > 0.0f) start = 0.0f, end = duration;
+}
+
 // Where the damage numbers start: over the actor's model
 cr::Vec3 actorHead(App& app, const App::Battle::Actor& a) {
     // __dmg_set: btlcamera_getpos(actor, 0x44e) - the model's node 1102 (else over its bounds)
@@ -432,7 +452,9 @@ cr::Vec3 actorPoint(App& app, const App::Battle::Actor& a, int user) {
                     if (obj == t.id) node = n;
     if (node < 0 || m.skeleton.nodes.empty()) return a.pos;
     const cr::Action* act = a.action >= 0 && a.action < int(lm.actions.size()) ? &lm.actions[size_t(a.action)] : nullptr;
-    poseWorld(m.skeleton, lm.actions, act, a.time, a.blend, lm.world);
+    float loopStart, loopEnd;
+    actorLoopRange(app, a, loopStart, loopEnd);
+    poseWorld(m.skeleton, lm.actions, act, a.time, a.blend, lm.world, loopStart, loopEnd);
     if (node >= int(lm.world.size())) return a.pos;
     const float* w = lm.world[size_t(node)].m;
     const float c = std::cos(a.yaw), sn = std::sin(a.yaw);
@@ -2757,6 +2779,29 @@ void roundStatuses(App& app) {
 // its iPhone screen is centred on a wider phone. The Android layout is a 720-tall phone's: 480, 120 a frame
 int battleSlideDistance(const App& app) { return app.renderer.androidScreen() ? 480 : 320; }
 
+// The left HUD goes out while a talk runs, as the results open and while Options is up (stepMenuView)
+static bool battleHudOut(const App& app) {
+    const App::Battle& b = app.battle;
+    const bool optionsOut = b.optionsOut && (b.optionsDue || app.optionsOpen); // (stepMenuView clears it first)
+    return battletalk::on(app) || b.phase == App::Battle::Results || optionsOut;
+}
+
+// The menus step at the battle's 20 frames a second; drawn between two, a slide is shown the part of its next
+// step that has gone (the original's four steps kept, no 20 Hz stepping at 60 / 120 Hz; metastigma's fork, PR #12)
+static float battleSubFrame(const App& app) { return std::clamp(app.battle.clock * float(kFramesPerSecond), 0.0f, 1.0f); }
+static float battleMenuSlide(const App& app) {
+    const App::Battle& b = app.battle;
+    const float dist = float(battleSlideDistance(app)), step = dist / 4 * battleSubFrame(app);
+    float slide = float(b.slide);
+    if (b.viewState == 1) slide -= step;      // coming in
+    else if (b.viewState == 3) slide += step; // going out
+    return std::clamp(slide, 0.0f, dist);
+}
+static float battleHudSlide(const App& app) {
+    const float step = 120 * battleSubFrame(app);
+    return std::clamp(float(app.battle.hudSlide) + (battleHudOut(app) ? step : -step), 0.0f, 480.0f);
+}
+
 // __menub_mainPrc's slides: the page shown follows the logic's - it goes out (a quarter a frame), is held
 // out a while (Defend's 20 frames), and the next comes in (state 1's sound 0x22 for the first page); with
 // none to show (a talk, the round, Options) it stays out. The left HUD (+0x3c, 11767-11775) goes 480 to
@@ -2768,7 +2813,7 @@ void stepMenuView(App& app) {
     // windows from x 0 to -480 over 4 frames)
     // (Options: 0x3e9 clears the karaok flag once IsActiveOptionMenu is false - the first page comes in again)
     if (b.optionsOut && !b.optionsDue && !app.optionsOpen) b.optionsOut = false;
-    const bool hudOut = battletalk::on(app) || b.phase == App::Battle::Results || b.optionsOut;
+    const bool hudOut = battleHudOut(app);
     b.hudSlide = hudOut ? std::min(480, b.hudSlide + 120) : std::max(0, b.hudSlide - 120);
     // the lists' rows (MuScrList_Proc: scrlist:: - the ease, a flick; the focus row follows them, SE 1 as it changes)
     if ((b.menu == App::Battle::Genes || b.menu == App::Battle::Items) &&
@@ -3508,9 +3553,43 @@ void drawBattle(App& app, float dt) {
             if (p0.model == a.model && p1.model == a.model && same(a.pos, p1.pos) && a.yaw == p1.yaw && a.time == p1.time &&
                 a.action == p1.action) {
                 const cr::Vec3 d = p1.pos - p0.pos;
-                if (cr::dot(d, d) < 40.0f * 40.0f) a.pos = lerp(p0.pos, p1.pos, bk), a.yaw = lerpAngle(p0.yaw, p1.yaw, bk);
+                // (a fast approach or return can go further than 40 in a step: within one move window - its ends
+                // fixed - or as one starts or ends there, it's interpolated, not taken for a jump)
+                const bool sameMove = p0.moveFrom == p1.moveFrom && p0.moveTo == p1.moveTo && p1.moveTo > p1.moveFrom &&
+                                      same(p0.from, p1.from) && same(p0.to, p1.to);
+                const bool moveStarts = p0.moveTo <= p0.moveFrom && p1.moveTo > p1.moveFrom && same(p1.from, p0.pos);
+                const bool moveEnds = p0.moveTo > p0.moveFrom && p1.moveTo <= p1.moveFrom && same(p0.to, p1.pos);
+                if (sameMove || moveStarts || moveEnds || cr::dot(d, d) < 40.0f * 40.0f)
+                    a.pos = lerp(p0.pos, p1.pos, bk), a.yaw = lerpAngle(p0.yaw, p1.yaw, bk);
                 if (a.alpha == p1.alpha) a.alpha = p0.alpha + (p1.alpha - p0.alpha) * bk;
-                if (p0.action == p1.action && p1.time >= p0.time && p1.time - p0.time <= 1.0f) a.time = p0.time + (p1.time - p0.time) * bk;
+                if (p0.action == p1.action) {
+                    const float dt1 = p1.time - p0.time;
+                    if (dt1 >= 0.0f && dt1 <= 1.0f) a.time = p0.time + dt1 * bk;
+                    else if (dt1 < 0.0f && p1.then == -1) { // (a loop's wrap: across it, not a snap to its first frame)
+                        float loopStart, loopEnd;
+                        actorLoopRange(app, p1, loopStart, loopEnd);
+                        const float wrapped = (loopEnd - p0.time) + (p1.time - loopStart);
+                        if (loopEnd > loopStart && wrapped >= 0.0f && wrapped <= 1.0f) {
+                            float t = p0.time + wrapped * bk;
+                            if (t >= loopEnd) t = loopStart + (t - loopEnd);
+                            a.time = t;
+                        }
+                    }
+                    // (the two-frame cross-fade steps at 20 Hz too: its weight and the old motion's frame between)
+                    if (p0.blend.from >= 0 && p0.blend.from == p1.blend.from && p0.blend.lastAction == p1.blend.lastAction &&
+                        p0.blend.length == p1.blend.length && p1.blend.since > p0.blend.since && p1.blend.since - p0.blend.since <= 1.0f) {
+                        a.blend = p1.blend;
+                        a.blend.since = p0.blend.since + (p1.blend.since - p0.blend.since) * bk;
+                        a.blend.fromTime = p0.blend.fromTime + (p1.blend.fromTime - p0.blend.fromTime) * bk;
+                    }
+                } else if (p1.action >= 0 && p1.blend.from == p0.action && p1.blend.lastAction == p1.action &&
+                           p1.blend.since <= 1e-4f && p1.blend.length > 0) {
+                    // (the slot changed in this step: from the old pose (weight 0) to the half and half at the step)
+                    a.blend = p1.blend;
+                    a.blend.since = -1.0f + bk;
+                    const float fromDelta = p1.blend.fromTime - p0.time;
+                    if (fromDelta >= 0.0f && fromDelta <= 1.0f) a.blend.fromTime = p0.time + fromDelta * bk;
+                }
             }
         }
         if (a.alpha <= 0.001f || a.hidden) continue;
@@ -3518,7 +3597,9 @@ void drawBattle(App& app, float dt) {
         const cr::Model& m = lm.cpu;
         if (!m.skeleton.nodes.empty() && lm.meshes.size() == m.meshes.size()) { // skin this instance
             const cr::Action* act = a.action >= 0 && a.action < int(lm.actions.size()) ? &lm.actions[size_t(a.action)] : nullptr;
-            poseWorld(m.skeleton, lm.actions, act, a.time, a.blend, lm.world);
+            float loopStart, loopEnd;
+            actorLoopRange(app, a, loopStart, loopEnd);
+            poseWorld(m.skeleton, lm.actions, act, a.time, a.blend, lm.world, loopStart, loopEnd);
             for (size_t i = 0; i < m.meshes.size(); ++i) {
                 cr::skinMesh(m, m.meshes[i], lm.world, lm.skinned);
                 const bool spins = spinsTexture(m, i);
@@ -3840,10 +3921,11 @@ void drawBattleHud(App& app, float W, float H) {
     const bool talk = battletalk::on(app);
     m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
     const bool results = b.phase == App::Battle::Results && !talk;
+    const float hudSlide = battleHudSlide(app);
     if (results) {
         drawBattleResults(app, m, std::min(1.0f, float(b.phaseFrames + 1) / 8.0f));
         r.setOrigin(r.uiX());
-        if (b.hudSlide >= 480) return; // (the badge and the rows still on their way out)
+        if (hudSlide >= 480) return; // (the badge and the rows still on their way out)
     }
     if (b.phase == App::Battle::Lost && b.eventBattle && b.gameOver.id && b.phaseFrames >= 10 && !talk) {
         // btl_main's put: tex2d_add(1, 112, 32, -10, 0, 0, 256, 256) - the screen's (256, 128), 512 x 512 -
@@ -3914,8 +3996,8 @@ void drawBattleHud(App& app, float W, float H) {
 
     // Top left: the Break badge - the ring, a piece per point, the holder's name (at x - +0x3c: a talk's slide)
     const int g = b.gaugeShown;
-    const float hud = -float(b.hudSlide);
-    if ((talk || results) && b.hudSlide >= 480) {
+    const float hud = -hudSlide;
+    if ((talk || results) && hudSlide >= 480) {
         r.setOrigin(r.uiX());
         return;
     }
@@ -3977,11 +4059,12 @@ void drawBattleHud(App& app, float W, float H) {
         std::vector<int> picks, pickGroup;
     };
     const Keep keep{b.menu, b.cursor, b.member, b.pick, b.listScroll, b.confirm, b.targetAction, b.rules.pair, b.picks, b.pickGroup};
-    const bool shown = v.page >= 0 && b.slide < battleSlideDistance(app);
+    const float slide = battleMenuSlide(app);
+    const bool shown = v.page >= 0 && slide < float(battleSlideDistance(app));
     if (shown) {
         b.menu = v.menu, b.cursor = v.cursor, b.member = v.member, b.pick = v.pick, b.listScroll = v.listScroll;
         b.confirm = v.confirm, b.targetAction = v.targetAction, b.rules.pair = v.pair, b.picks = v.picks, b.pickGroup = v.pickGroup;
-        m.setOffset(float(b.slide), 0);
+        m.setOffset(slide, 0);
     }
     if (shown && !app.optionsOpen) { // (Options covers them while it's up)
         // the HELP board across the top (ComUty_HelpWindowDraw): the item's or gene's target and effect
@@ -4026,7 +4109,7 @@ void drawBattleHud(App& app, float W, float H) {
             const bool settled = b.listScroll.key == -1; // (not stepped yet: on its focus)
             const float scroll = settled ? kRowH * float(b.pick) : float(b.listScroll.shown());
             const int focus = settled ? b.pick : scrlist::focusOf(b.listScroll, n); // (__MuScrList_GetFocusPos: lit, its HELP)
-            m.setOffset(float(b.slide) + kListDx, kListDy);
+            m.setOffset(slide + kListDx, kListDy);
             // row k at (192, 150 + 48 k - offset), the focus row's plate lit (9), cut to y 76..280 (the masks)
             m.setClip(kListTop, kListBottom);
             for (int index = 0; index < n; ++index) {
@@ -4055,19 +4138,19 @@ void drawBattleHud(App& app, float W, float H) {
             drawCampScrollBar(m, scroll, n, a); // (ComUty_GuageBarDraw at (456, 72), 208 long)
             // the HELP board (ComUty_HelpWindowDraw on the list's window 5: in and out with it) - the row on the line's
             if (focus >= 0 && focus < n) helpBoard(b.picks[size_t(focus)]);
-            m.setOffset(float(b.slide), 0);
+            m.setOffset(slide, 0);
             m.backBar(btlui::kBackX, btlui::kBackY, backHeld, a); // (MuScrList's BackButtonProc: held)
             break;
         }
         case App::Battle::EscapeAsk: { // _ComUty_YesNoChoiceDraw(.., 6, held): Yes / No plates at (336, 104) / (336, 160)
             // on window 6 (in and out with the page); one lit while a finger holds it (+0x34) - for keys the cursor's
-            m.setOffset(float(b.slide) + kListDx, kListDy);
+            m.setOffset(slide + kListDx, kListDy);
             const bool hy = live && battlePressIn(app, 336 + kListDx, 104 + kListDy, 136, 40);
             const bool hn = live && battlePressIn(app, 336 + kListDx, 160 + kListDy, 136, 40);
             const bool keys = battleCursorLit(app);
             m.plate(336, 104, 0, 0, hy || (!hn && keys && b.confirm == 0), a, false);
             m.plate(336, 160, 1, 1, hn || (!hy && keys && b.confirm == 1), a, false);
-            m.setOffset(float(b.slide), 0);
+            m.setOffset(slide, 0);
             break;
         }
         }

@@ -214,4 +214,33 @@ bool evaluateTrack(const Track& tr, float time, float* out) {
     return true;
 }
 
+// The battle's loop end is exclusive. Between its last frame and that boundary the next
+// sample is loopStart, not the next key in the action's non-looping tail. This keeps wings,
+// weapons and other keyed parts continuous at loop boundaries.
+bool evaluateTrackLooped(const Track& tr, float time, float loopStart, float loopEnd, float* out) {
+    if (!(loopEnd > loopStart) || tr.comps > 4) return evaluateTrack(tr, time, out);
+    const float span = loopEnd - loopStart;
+    if (time >= loopEnd) {
+        float offset = std::fmod(time - loopStart, span);
+        if (offset < 0) offset += span;
+        time = loopStart + offset;
+    }
+    if (time < loopStart) return evaluateTrack(tr, time, out);
+
+    const float whole = std::floor(time), frac = time - whole;
+    if (frac < 1e-4f || frac > 1 - 1e-4f) return evaluateAt(tr, std::round(time), out);
+
+    float a[4], b[4];
+    if (!evaluateAt(tr, whole, a)) return evaluateTrack(tr, time, out);
+    float next = whole + 1.0f;
+    if (next >= loopEnd) next = loopStart + (next - loopEnd);
+    if (!evaluateAt(tr, next, b)) return evaluateTrack(tr, time, out);
+    for (int i = 0; i < tr.comps; ++i) {
+        float d = b[i] - a[i];
+        if (tr.type >= 5 && tr.type <= 10) d -= std::round(d);
+        out[i] = a[i] + d * frac;
+    }
+    return true;
+}
+
 } // namespace cr

@@ -155,6 +155,7 @@ void jump(ScrList& s, int row);                // FUN_000558d0(row, 0): the pill
 bool frame(ScrList& s, int key, int& cursor, int n);
 bool ready(ScrList& s, int key, int cursor);   // (the frame's first: a new list settled; true then)
 bool follow(ScrList& s, int& cursor, int n);   // `cursor` from the rows now (true: changed, SE 1)
+float shownBetween(const ScrList& s, int n, float sub); // the rows' offset `sub` of the way to the next frame's (drawing)
 void press(ScrList& s, float x, float y, int n, double t); // a touch going down (the list's units; t in s)
 void move(ScrList& s, float x, float y, int n, double t);  // ... held there
 bool lift(ScrList& s, float x, float y, int n, double t);  // ... lifting: true when it was a tap (scrlist::tap's)
@@ -1811,12 +1812,13 @@ bool campPressIn(const App& app, float origin, float x, float y, float w, float 
 // its count 4 .. 0 brings it home over four frames as it fades in (0x24 = 0xff0 - count x 0x3fc); WinDispOff
 // (ClrWin) leaves it whole the frame after while the count 0 .. 4 takes it to dx, fading
 struct CampWin { float a = 1, dx = 0; };
-inline CampWin campWinOn(int t, int at, float dx) {
-    const float e = std::clamp(float(t - at) / 4.0f, 0.0f, 1.0f);
+// (t in frames: a fraction between two steps while drawing - campSubFrame)
+inline CampWin campWinOn(float t, int at, float dx) {
+    const float e = std::clamp((t - float(at)) / 4.0f, 0.0f, 1.0f);
     return {e, dx * (1 - e)};
 }
-inline CampWin campWinOff(int t, int at, float dx) {
-    return {1 - std::clamp(float(t - at - 1) / 4.0f, 0.0f, 1.0f), dx * std::clamp(float(t - at) / 4.0f, 0.0f, 1.0f)};
+inline CampWin campWinOff(float t, int at, float dx) {
+    return {1 - std::clamp((t - float(at) - 1) / 4.0f, 0.0f, 1.0f), dx * std::clamp((t - float(at)) / 4.0f, 0.0f, 1.0f)};
 }
 struct OptionsWins { CampWin head, rows, ctrl, back, yesNo, board; int page = 0; }; // Options' windows 0, 1, 2, 5, 9, 10
 void optionsWindows(const App& app, OptionsWins& w);
@@ -1963,7 +1965,8 @@ void answerChoice(App& app, bool yes, bool cancelled = false); // (cancelled: th
 void answerWorldChoice(App& app, int pos);
 void showMessages(App& app, const std::vector<int>& ids);
 bool checkTriggers(App& app, bool instant = false);
-void poseWorld(const cr::Skeleton& skel, const std::vector<cr::Action>& actions, const cr::Action* act, float time, const cr::MotionBlend& blend, std::vector<cr::Mat4>& world);
+void poseWorld(const cr::Skeleton& skel, const std::vector<cr::Action>& actions, const cr::Action* act, float time,
+               const cr::MotionBlend& blend, std::vector<cr::Mat4>& world, float loopStart = -1.0f, float loopEnd = -1.0f);
 void animate(App& app, LoadedModel& lm, float dt);
 void animateModel(App& app, float dt);
 void placePlayer(App& app);

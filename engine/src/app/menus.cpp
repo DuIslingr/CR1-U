@@ -1653,6 +1653,10 @@ bool campUsable(const App& app, int item) {
     app.camp.messageFrames = text.empty() ? 0 : 90;
 }
 
+// The Camp steps at the game's 20 frames a second (campClock); drawn between two, a move is shown the part of its
+// next step that has gone - the four-frame timing kept, no 20 Hz stepping at 60 / 120 Hz (metastigma's fork, PR #12)
+float campSubFrame(const App& app) { return std::clamp(app.campClock * float(kFramesPerSecond), 0.0f, 1.0f); }
+
 // A page's windows (0 out .. 1 in). The windows' moves - ComUty_WinDispOn / Off - are linear over four
 // frames. A page's windows come after the main page's have gone: CampMain 6 takes the main page's off, 7
 // and 8 set the page up, and the page's first state puts its own on - the Items list (CampMainPrc 0's 1:
@@ -1661,9 +1665,10 @@ bool campUsable(const App& app, int item) {
 // come in with CampMain 6 itself. Back: the page's windows go first (campPageOutFrames)
 float campEase(const App& app) {
     const App::Camp& c = app.camp;
-    if (c.pageOut) return 1 - std::min(1.0f, float(c.pageOut - 1) / 4.0f);
+    const float sub = campSubFrame(app);
+    if (c.pageOut) return 1 - std::min(1.0f, (float(c.pageOut - 1) + sub) / 4.0f);
     const int on = c.page == App::Camp::Items ? 3 : c.page == App::Camp::Genes ? 4 : 0;
-    return std::clamp(float(c.anim - on) / 4.0f, 0.0f, 1.0f);
+    return std::clamp((float(c.anim - on) + sub) / 4.0f, 0.0f, 1.0f);
 }
 // Back from a page: the frame the main page's windows go on, counted from the page's going off - the Items
 // list's 0xf - 0x11 (WinDispOff, five frames' wait, done), Equip's and Status's the same, then CampMain 9 a
@@ -1678,8 +1683,9 @@ float campPhaseEase(const App& app, App::Camp::Phase ph) {
     const bool fromAsk = c.prevPhase == App::Camp::Ask || c.prevPhase == App::Camp::Result;
     const int offAt = fromAsk ? 1 : 0;
     const int onAt = c.prevPhase == App::Camp::Ask && c.phase == App::Camp::Result ? 1 : offAt + 1;
-    if (ph == c.phase) return c.phaseT >= 100 ? 1.0f : std::clamp(float(c.phaseT - onAt) / 4.0f, 0.0f, 1.0f);
-    if (ph == c.prevPhase && c.phaseT < 100) return 1 - std::clamp(float(c.phaseT - offAt) / 4.0f, 0.0f, 1.0f);
+    const float t = float(c.phaseT) + campSubFrame(app);
+    if (ph == c.phase) return c.phaseT >= 100 ? 1.0f : std::clamp((t - float(onAt)) / 4.0f, 0.0f, 1.0f);
+    if (ph == c.prevPhase && c.phaseT < 100) return 1 - std::clamp((t - float(offAt)) / 4.0f, 0.0f, 1.0f);
     return 0;
 }
 void campTrackPhase(App::Camp& c) {
@@ -1793,6 +1799,14 @@ int focusOf(const ScrList& s, int n) {
     return (v + kRow - kSnap) / kRow;
 }
 bool atRest(const ScrList& s) { return s.momentum <= 0 && s.off == s.target; }
+float shownBetween(const ScrList& s, int n, float sub) {
+    if (s.hold == ScrList::Gauge) return float(s.shown());
+    ScrList next = s; // (frame's moves without the cursor's: the ease, the flick)
+    if (next.hold == ScrList::None) ease(next, n);
+    flick(next, n);
+    if (n < 3) next.off = std::clamp(next.off, -kRow, kRow * n);
+    return float(s.shown()) + float(next.shown() - s.shown()) * sub;
+}
 bool rests(const ScrList& s, int key) { return s.key != key || (s.hold == ScrList::None && atRest(s)); }
 void settle(ScrList& s, int row) {
     s.off = s.target = kRow * row;
@@ -1935,7 +1949,9 @@ int campScrollKey(const App& app) {
 }
 // The rows' offset now (scrlist::): 48 x the focus row once settled; a list not yet stepped settled on its focus
 float campScrollPx(const App& app) {
-    return app.camp.scroll.key == campScrollKey(app) ? float(app.camp.scroll.shown()) : campui::kRowH * float(campFocus(app));
+    // (the ease's 8 a frame and a flick's 10, the part of the next frame's that has gone)
+    return app.camp.scroll.key == campScrollKey(app) ? scrlist::shownBetween(app.camp.scroll, campScrollCount(app), campSubFrame(app))
+                                                     : campui::kRowH * float(campFocus(app));
 }
 int& campCursor(App& app) { return campSlotList(app) ? app.camp.slot : app.camp.listCursor; }
 // The focus row brought by the rows (a drag, a flick, the gauge, a tap): SE 1 (MuScrList_Draw), the Status lists' memory
@@ -3811,7 +3827,7 @@ void drawCamp(App& app) {
     // Items tap's 56016 that frame, "Camp" left on (CampMain 5)
     const int offT = c.leaving ? c.leaving - 1 : c.toOptions ? c.toOptions - 1 : -1;
     const CampWin allOff = offT >= 0 ? campWinOff(offT, 1, 1) : CampWin{1, 0};
-    const CampWin mainOff = main && c.mainGone ? campWinOff(c.anim, 0, 1) : CampWin{1, 0};
+    const CampWin mainOff = main && c.mainGone ? campWinOff(float(c.anim) + campSubFrame(app), 0, 1) : CampWin{1, 0};
     const float leaveA = 1 - std::min(allOff.a, mainOff.a), leaveK = std::max(allOff.dx, mainOff.dx);
     // "Camp" (window 0): CampMain 0xd takes it off with the rest at the Emergency Exit's end (kCampExitHide), whole
     // the frame after, then 3/4 .. gone; back from Options CampMain 9 puts it on again
@@ -3823,7 +3839,10 @@ void drawCamp(App& app) {
     float out, outA;
     if (main) out = std::max(1 - ease, leaveK), outA = std::max(1 - ease, leaveA);
     else if (c.pageOut || c.mainGone) out = outA = 1;
-    else out = std::min(1.0f, float(c.anim) / 4.0f), outA = std::clamp(float(c.anim - 1) / 4.0f, 0.0f, 1.0f);
+    else {
+        const float t = float(c.anim) + campSubFrame(app);
+        out = std::min(1.0f, t / 4.0f), outA = std::clamp((t - 1) / 4.0f, 0.0f, 1.0f);
+    }
     // The face boards (window 2): the main screen's and the Items member choice's (CampMainPrc 0's 3); Equip's and
     // Status's (they keep the main screen's) are their pages' below
     if (main || items) {
@@ -3859,9 +3878,10 @@ void drawCamp(App& app) {
         if (!sliding) return ghost ? CampWin{0, 0} : CampWin{1, 0};
         const App::Camp::Move& mv = ghost ? sl.out[size_t(role)] : sl.in[size_t(role)];
         if (mv.at < 0) return ghost ? CampWin{0, 0} : CampWin{1, 0};
-        if (!ghost) return campWinOn(sl.t, mv.at, mv.dx);
+        const float t = float(sl.t) + campSubFrame(app);
+        if (!ghost) return campWinOn(t, mv.at, mv.dx);
         if (mv.cut) return sl.t >= mv.at ? CampWin{0, 0} : CampWin{1, 0};
-        return campWinOff(sl.t, mv.at, mv.dx);
+        return campWinOff(t, mv.at, mv.dx);
     };
     auto P = [&](App::Camp::Role role, float base) {
         const CampWin w = W(role);

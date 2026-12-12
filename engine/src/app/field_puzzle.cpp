@@ -894,10 +894,11 @@ bool checkTriggers(App& app, bool instant) {
 // A model's node world matrices for `act` at `time`, under the old action while a change blends
 // (mdl_actctl_prc: two action controllers weighted 1 - k / 2 and k / 2)
 void poseWorld(const cr::Skeleton& skel, const std::vector<cr::Action>& actions, const cr::Action* act, float time,
-               const cr::MotionBlend& blend, std::vector<cr::Mat4>& world) {
+               const cr::MotionBlend& blend, std::vector<cr::Mat4>& world, float loopStart, float loopEnd) {
     if (const cr::Action* under = blend.under(actions))
-        cr::computeBlendedWorld(skel, under, blend.fromTime, act, time, blend.weight(), world);
-    else cr::computeWorld(skel, act, time, world);
+        cr::computeBlendedWorld(skel, under, blend.fromTime, act, time, blend.weight(), world,
+                                -1.0f, -1.0f, loopStart, loopEnd);
+    else cr::computeWorld(skel, act, time, world, loopStart, loopEnd);
 }
 
 // Advances a model's current animation and re-skins every mesh on the CPU.
