@@ -5,4 +5,4 @@ Chaos Rings (CR1:U): HD models.
            keeping the armature (bones node_<n>...) and the material names (cr_mat_<n>...)
 
 With HD Models on (Options, Detail; it is off until you switch it on) a replacement here is drawn in place of the original.
-Personal use only: they are made from the game's models. The README's "HD models".
+Personal use only: they are made from the game's models. The README's "HD textures and HD models".

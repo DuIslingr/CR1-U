@@ -1,6 +1,6 @@
 # HD textures and HD models
 
-The details behind the README's "Extras": replacement textures and models you make yourself from
+The details behind the README's [HD textures and HD models](../README.md#hd-textures-and-hd-models): replacement textures and models you make yourself from
 your own copy. Both are for personal use: they are made from the game's art - keep them, and
 what you make from them, out of anything shared.
 

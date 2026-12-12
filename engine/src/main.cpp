@@ -1011,7 +1011,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
                           "\n  vita/     the Vita's PCSG00497 folder, or a NoNpDrm dump's folder (the Prequel Trilogy's with its"
                           "\n            addcont/ beside its app/: decrypted there)\n\nAlso looked in:";
         for (size_t k = 1; k < g.size(); ++k) msg += "\n" + g[k];
-        msg += "\n\nThe README's \"Your copy\" has the details.";
+        msg += "\n\nThe README's \"What you need\" and \"Getting started\" have the details.";
         SDL_Log("data: no copy of the game found");
         static const SDL_MessageBoxButtonData kButtons[] = {
             {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Look again"},

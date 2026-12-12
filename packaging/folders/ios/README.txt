@@ -4,4 +4,4 @@ here when it starts (a progress window shows it) and goes on - then the .ipa can
 
 The iOS copy is the game; the Vita and Android ones add their voices, music, languages and
 art to it (Options, Game). Alone, the Vita copy or the Android release is the game.
-It may be here as it was unpacked: one or two folders down is fine. The README's "Your copy".
+It may be here as it was unpacked: one or two folders down is fine. The README's "What you need" and "Where things are stored".

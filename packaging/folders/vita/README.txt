@@ -7,4 +7,4 @@ in the setup the first start shows instead (it unpacks it).
 
 The iOS copy is the game; the Vita and Android ones add their voices, music, languages and
 art to it (Options, Game). Alone, the Vita copy or the Android release is the game.
-The README's "Your copy".
+The README's "What you need" and "Where things are stored".

@@ -2,7 +2,7 @@
 
 The details behind the README: building, the tools, the asset viewer and debugging switches, and
 the full status list - what the port does and from which part of the original. The README has
-the quick start and the controls.
+the quick start and the controls; [DEVELOPMENT.md](DEVELOPMENT.md) the build in short, the tests and the project's layout.
 
 ## Building
 
@@ -74,7 +74,7 @@ NVIDIA RTX GPUs; elsewhere the option says why and the frame renders without it.
 path was written against the SDK on an AMD machine: it builds, links and backs off cleanly
 there, but hasn't run on an RTX card yet.)
 
-If SDL3 is not installed, CMake downloads and builds it automatically.
+CMake downloads and builds SDL3 (3.5.0, commit 59ccf612) itself, on every platform.
 
 ```sh
 cd engine
@@ -541,7 +541,7 @@ c101/c102/c104/m207a, 2026-10-12).
 - [x] The Vita's boot when its scripts are used (also over iOS data, so every script's text is the
       Vita's): the health warning, Square Enix and Media.Vision logos (opcodes 0x47..0x4a: faded in,
       held - a tap or confirm cuts it short - and out)
-- [x] Your copy found by itself (`platform/paths.hpp`; the README's "Your copy"): `ios/`,
+- [x] Your copy found by itself (`platform/paths.hpp`; the README's [Where things are stored](../README.md#where-things-are-stored)): `ios/`,
       `android/` and `vita/` in the game folder (beside the program, the `.app` or the AppImage;
       on Android its folder on the shared storage; the working directory), each the release or it
       up to two folders down - the iOS data the game and the others its add-ons (not written to
@@ -902,7 +902,7 @@ c101/c102/c104/m207a, 2026-10-12).
         The game renders in ~0.1 ms at 4K on a desktop GPU and FSR costs 0.7–1.7 ms, so here the
         upscaling modes are for weaker GPUs; Native AA / DLAA is the quality option
       - **HD Textures** (Detail page; on by itself when `textures/hd/` is in the game folder - the
-        README's "HD textures"): waifu2x / Real-ESRGAN upscales of every texture, made once on your
+        README's [HD textures and HD models](../README.md#hd-textures-and-hd-models)): waifu2x / Real-ESRGAN upscales of every texture, made once on your
         machine and kept outside the project and the game data (they're derived from the game's art -
         personal use only). The engine finds each by the hash of the
         original's pixels and draws it at the original's layout size, with mipmaps and anisotropic
@@ -948,7 +948,7 @@ c101/c102/c104/m207a, 2026-10-12).
         exactly on the originals
       - Command line: `--original`, `--resolution 1920x1080`, `--windowed` / `--fullscreen` /
         `--borderless`, `--widescreen`, `--fill-paintings`, `--render-scale 150`, `--msaa 4`,
-        `--upscaler off|fsr|fsr4|dlss|metalfx` (FSR 4: AMD's files in `fsr4/` - the README's Platforms; `CR_FSR4_DIR` elsewhere), `--upscale-mode native|quality|balanced|performance|ultra`,
+        `--upscaler off|fsr|fsr4|dlss|metalfx` (FSR 4: AMD's files in `fsr4/` - the README's [Settings](../README.md#settings); `CR_FSR4_DIR` elsewhere), `--upscale-mode native|quality|balanced|performance|ultra`,
         `--sharpness 0-100`, `--hd-textures`, `--smooth-models 2|3`, `--no-vsync`, `--fps n` (the frame rate's
         limit, 0 none); captures and the self-test start from the original
         presentation. `--capture … --settle n` draws the captured moment n times first (the

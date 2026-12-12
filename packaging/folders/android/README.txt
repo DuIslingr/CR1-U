@@ -5,4 +5,4 @@ unpacks its OBB and APK here when it starts (a progress window shows it) and goe
 
 The iOS copy is the game; the Vita and Android ones add their voices, music, languages and
 art to it (Options, Game). Alone, the Vita copy or the Android release is the game.
-The README's "Your copy".
+The README's "What you need" and "Where things are stored".
