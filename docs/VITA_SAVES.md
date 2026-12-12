@@ -42,10 +42,11 @@ unless `--replace` is supplied; replacements are backed up in a new
 `vita-backup-<date>-...` folder inside the destination. Keep that backup to undo
 an import. A failed conversion writes no saves.
 
-The output folder can be a new staging folder, or the port's existing profile folder.
-To play staged saves, copy the generated files into the relevant profile folder
+The output folder can be a new staging folder, or the port's existing user folder.
+To play staged saves, copy the generated files into the relevant user folder
 while the game is closed. Do not copy them into the game asset folder.
-The usual profile locations are:
+The user folder is `user/` beside the port's program (a portable install), else the
+per-user folder (the AppImage, a system install); the usual per-user locations are:
 
 | Game | Linux, below `$XDG_DATA_HOME` or `~/.local/share` | Windows, below `%APPDATA%` | macOS, below `~/Library/Application Support` |
 | --- | --- | --- | --- |

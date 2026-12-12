@@ -106,9 +106,15 @@ MetalFX, in particular, is compiled but untested.
 | iOS 15+ (iPhone, iPad; arm64) | macOS with Xcode and the [Vulkan SDK](https://vulkan.lunarg.com/) (for glslc), plus a [MoltenVK release](https://github.com/KhronosGroup/MoltenVK/releases)'s `MoltenVK-ios.tar`: `cmake -S engine -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCR_MOLTENVK=<its MoltenVK folder>`, then build `chaosrings` (unsigned: `CODE_SIGNING_ALLOWED=NO`); the CI's `.ipa` is unsigned - sideload it with AltStore, Sideloadly or the like | Vulkan (MoltenVK, linked in), OpenGL ES 3.0; FSR 3.1, MetalFX (iOS 16+) | the app's Documents: the Files app's *On My iPhone / iPad > Chaos Rings* (or Finder's Files tab) |
 
 `-DCR_GLES=ON` builds the desktop game on OpenGL ES 3.0, as Android runs it (Mesa has it): a way
-to test that path without a device. Settings and saves go to SDL's profile folder:
-`%APPDATA%\preservation\ChaosRingsHD\` on Windows, `~/Library/Application Support/preservation/ChaosRingsHD/` on macOS.
-With Vulkan the profile folder also keeps `vulkan-pipelines.bin`: the graphics driver's compiled
+to test that path without a device. Settings, saves and the log go to `user/` beside the program (portable),
+else - a folder that can't be written, the AppImage, a phone, a macOS `.app` without a `user/` beside it -
+SDL's per-user folder: `~/.local/share/preservation/ChaosRingsHD/` on Linux, `%APPDATA%\preservation\ChaosRingsHD\`
+on Windows, `~/Library/Application Support/preservation/ChaosRingsHD/` on macOS (`cr::saveDir`, `platform/paths.cpp`).
+`--portable`, `--per-user` and `--user-dir <folder>` choose; the developer runs (`--selftest`, `--capture`,
+`--explore`, the exports) take the per-user folder unless told, and `CR_SAVE_DIR` still moves a run's own files.
+A first portable start copies an earlier per-user install's `settings.ini` and `.dat` saves (never moves them).
+`--set <key>=<value>` gives a settings.ini setting for one run; `--help` lists the player flags.
+With Vulkan the user folder also keeps `vulkan-pipelines.bin`: the graphics driver's compiled
 pipelines, so later starts and new screens don't compile them again (safe to delete; another GPU
 or a driver update starts it anew).
 

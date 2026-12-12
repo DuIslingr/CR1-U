@@ -20,7 +20,9 @@
 
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
+#include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -40,7 +42,7 @@
 
 namespace crapp {
 
-// Video settings from the command line (after settings.ini): --original, --resolution WxH,
+// Video settings from the command line (after settings.ini): --original, --resolution WxH (or --width / --height),
 // --windowed / --fullscreen / --borderless, --widescreen, --fill-paintings, --render-scale %,
 // --msaa n, --no-vsync
 void videoArgs(App& app, int argc, char** argv) {
@@ -55,7 +57,9 @@ void videoArgs(App& app, int argc, char** argv) {
                 v.width = std::min(w, 3840);
                 v.height = std::min(h, 2160);
             }
-        } else if (SDL_strcmp(a, "--windowed") == 0) v.display = 0;
+        } else if (SDL_strcmp(a, "--width") == 0 && next) v.width = std::clamp(SDL_atoi(next), 320, 3840);
+        else if (SDL_strcmp(a, "--height") == 0 && next) v.height = std::clamp(SDL_atoi(next), 240, 2160);
+        else if (SDL_strcmp(a, "--windowed") == 0) v.display = 0;
         else if (SDL_strcmp(a, "--fullscreen") == 0) v.display = 1;
         else if (SDL_strcmp(a, "--borderless") == 0) v.display = 2;
         else if (SDL_strcmp(a, "--widescreen") == 0) v.widescreen = true;
@@ -599,7 +603,8 @@ std::string copyIdentity(const std::string& copy) {
     return id;
 }
 
-// 1 put in place now, 0 there already, -1 not (`why`; `notACopy` it isn't a copy of the game)
+// 1 put in place now, 0 there already, -1 not (`why`; `notACopy` it isn't a copy of the game), -2 no copy given and
+// none set up
 int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, const std::function<void(const std::string&, double)>& progress) {
     namespace fs = std::filesystem;
     notACopy = false;
@@ -630,7 +635,7 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
     const bool inPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || !cr::releaseFolders("vita").empty() || !cr::releaseFolders("android").empty();
     const std::string identity = copy ? copyIdentity(copy) : std::string();
     if (!was.empty() && inPlace && (!copy || was == identity)) return 0;
-    if (!copy) return why = "Your copy of Chaos Rings isn't set up yet. Choose it again.", -1;
+    if (!copy) return why = "Your copy of Chaos Rings isn't set up yet. Choose it again.", -2;
     SDL_RemovePath(doneFile.c_str()); // (not done until this run is)
     if (progress) progress("Checking your copy ...", 0); // (before the setup's steps: a start's window opens here)
     cr::SetupResult got;
@@ -646,7 +651,13 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
     return 1;
 }
 
+// (a launcher's Cancel - SIGINT / SIGTERM - during the setup: exit 3. The lock goes with the process, and the
+// cut-short run's .part folders are cleared at the next)
+extern "C" void prepareCancelled(int) { std::_Exit(3); }
+
 SDL_AppResult runPrepare(const char* copy) {
+    std::signal(SIGINT, prepareCancelled);
+    std::signal(SIGTERM, prepareCancelled);
     auto say = [](double f, const std::string& text) {
         std::printf("progress %.3f %s\n", f, text.c_str());
         std::fflush(stdout);
@@ -661,11 +672,112 @@ SDL_AppResult runPrepare(const char* copy) {
     }
     std::printf("%s%s\n", notACopy ? "wrong-input game " : "", why.c_str());
     std::fflush(stdout);
-    return SDL_APP_FAILURE;
+    if (notACopy || got == -2) std::exit(2); // (bad arguments: a pick that isn't a copy, or none with nothing set up)
+    return SDL_APP_FAILURE; // (1: the setup failed, or another holds the lock)
 }
 } // namespace
 
+// --help: every flag a player (or a launcher) may give
+static void printHelp() {
+    std::printf(
+        "Chaos Rings (CR1:U) - a reimplementation that plays your own copy of Chaos Rings.\n"
+        "\n"
+        "Usage: chaosrings [flags]\n"
+        "With no flags the game starts; its first start asks for your copy and sets it up.\n"
+        "\n"
+        "Your copy:\n"
+        "  --game <copy>            set up this copy first, once (the iOS .ipa or .app, a Vita dump packed or as a\n"
+        "                           folder, or the Android release's APK + OBB or their folder), then start\n"
+        "  --prepare [--game <copy>]  set the copy up without a window and exit (for launchers): `progress <0-1>\n"
+        "                           <text>` lines; exit 0 set up (or already), 1 failed (or another setup is running),\n"
+        "                           2 bad arguments (no copy and none set up, or not a copy of the game), 3 cancelled\n"
+        "  --data <folder>          the iOS release's data folder (the one holding sys.evt)\n"
+        "  --vita <folder|cr1.psarc|none>   the Vita release (PCSG00497) as a source of assets\n"
+        "  --android <folder>       the Android release's files (its APK and OBB)\n"
+        "  --translation <folder>   a fan translation's files, a language of its own\n"
+        "\n"
+        "Where saves, settings.ini and the log go:\n"
+        "  (default)                user/ beside the program; where that can't be written (a system install, the\n"
+        "                           AppImage), the per-user folder. A first portable start copies the saves and\n"
+        "                           settings of an earlier per-user install (they stay there too)\n"
+        "  --portable               user/ beside the program (the AppImage's: beside the .AppImage)\n"
+        "  --per-user               the per-user folder (%s)\n"
+        "  --user-dir <folder>      that folder\n"
+        "  (RECOMPLAUNCHER_DATA, set by RecompLauncher, wins over these)\n"
+        "\n"
+        "Window and picture (they apply to this run; Options keeps its own):\n"
+        "  --windowed | --fullscreen | --borderless\n"
+        "  --resolution <W>x<H>     the window's size (or --width <px> --height <px>)\n"
+        "  --widescreen             wide, not 4:3\n"
+        "  --layout auto|ipad|iphone|android\n"
+        "  --fill-paintings         painted rooms zoomed to fill a wide screen\n"
+        "  --fps <n>                frames drawn a second at most (0: as many as the display takes)\n"
+        "  --no-vsync\n"
+        "  --renderer vulkan|gl\n"
+        "  --render-scale <25-400>  --msaa <1-8>  --sharpness <0-100>\n"
+        "  --upscaler off|fsr|fsr4|dlss|metalfx   --upscale-mode native|quality|balanced|performance|ultra\n"
+        "  --hd-textures            --smooth-models 0|2|3\n"
+        "  --original               the original's picture (every video setting as it was)\n"
+        "\n"
+        "Game:\n"
+        "  --language <0-8>         text: 0 Japanese, 1 English, 2 French, 3 German, 4 Spanish, 5 Simplified\n"
+        "                           Chinese, 6 Traditional Chinese, 7 Korean, 8 the fan translation\n"
+        "  --field-speed <1-5>      --battle-speed <1-5>\n"
+        "  --no-environment-effects\n"
+        "  --set <key>=<value>      any settings.ini setting for this run (repeatable), e.g. --set pad_confirm=south\n"
+        "\n"
+        "  --help                   this list\n"
+        "\n"
+        "Developer flags (viewers, captures, the self-test: --viewer, --map, --model, --capture, --selftest,\n"
+        "--explore, --export-textures, --export-models and others) are described in docs/ENGINE.md; with them the\n"
+        "per-user folder is used unless --user-dir or --portable is given.\n",
+        cr::peekPerUserDir().c_str());
+}
+
+// The command line read before anything is written: --help, where the user folder is, --set. -1 to go on,
+// else the exit code (0 --help, 2 bad arguments)
+static int readCommandLine(int argc, char** argv) {
+    bool prepare = false, developer = false;
+    int choices = 0;
+    cr::UserDirChoice choice = cr::UserDirChoice::Auto;
+    std::string dir, bad;
+    for (int i = 1; i < argc && bad.empty(); ++i) {
+        const char* a = argv[i];
+        if (SDL_strcmp(a, "--help") == 0 || SDL_strcmp(a, "-h") == 0 || SDL_strcmp(a, "-?") == 0 || SDL_strcmp(a, "/?") == 0) {
+            printHelp();
+            return 0;
+        }
+        if (SDL_strcmp(a, "--prepare") == 0) prepare = true;
+        else if (SDL_strcmp(a, "--portable") == 0) choice = cr::UserDirChoice::Portable, ++choices;
+        else if (SDL_strcmp(a, "--per-user") == 0) choice = cr::UserDirChoice::PerUser, ++choices;
+        else if (SDL_strcmp(a, "--user-dir") == 0 || SDL_strncmp(a, "--user-dir=", 11) == 0) {
+            dir = a[10] == '=' ? a + 11 : i + 1 < argc ? argv[++i] : "";
+            if (dir.empty()) bad = "--user-dir needs a folder";
+            choice = cr::UserDirChoice::Given, ++choices;
+        } else if ((SDL_strcmp(a, "--game") == 0 && (i + 1 >= argc || !*argv[i + 1])) || SDL_strcmp(a, "--game=") == 0)
+            bad = "--game needs your copy (a file or a folder)";
+        for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models"})
+            if (SDL_strcmp(a, f) == 0) developer = true;
+    }
+    if (bad.empty() && choices > 1) bad = "give one of --portable, --per-user and --user-dir";
+    if (bad.empty()) settingOverridesFromArgs(argc, argv, bad);
+    if (!bad.empty()) {
+        std::fprintf(prepare ? stdout : stderr, "%s (chaosrings --help lists the flags)\n", bad.c_str());
+        std::fflush(prepare ? stdout : stderr);
+        return 2;
+    }
+    if (choice == cr::UserDirChoice::Auto && developer) choice = cr::UserDirChoice::Developer;
+    cr::chooseUserDir(choice, dir);
+    return -1;
+}
+
 SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
+    static bool read = false; // (once: not again when the start runs again after the setup)
+    if (!read) {
+        read = true;
+        if (const int code = readCommandLine(argc, argv); code == 0) return SDL_APP_SUCCESS;
+        else if (code > 0) std::exit(code);
+    }
     for (int i = 1; i < argc; ++i) // (RecompLauncher's setup step: nothing else of a start)
         if (SDL_strcmp(argv[i], "--prepare") == 0) return runPrepare(gameArg(argc, argv));
     if (const char* copy = gameArg(argc, argv)) { // (a copy given: in place before it is looked for)
@@ -685,6 +797,9 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetAppMetadata("Chaos Rings HD (reimplementation)", "0.1", "local.preservation.chaosrings");
     startLogFile(argc, argv);
+    SDL_Log("user folder: %s (%s)", cr::saveDir().c_str(), cr::saveDirKind());
+    for (size_t at = 0, e; (e = cr::saveDirNote().find('\n', at)) != std::string::npos; at = e + 1)
+        SDL_Log("user folder: %s", cr::saveDirNote().substr(at, e - at).c_str());
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_Init: %s", SDL_GetError());
         return SDL_APP_FAILURE;
@@ -840,6 +955,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
     else if (isDir(cr::texturesFolder("hd"))) app->hdDir = cr::texturesFolder("hd"), hdBundled = true;
     else if (!beside.empty() && isDir(beside + "hd-textures")) app->hdDir = beside + "hd-textures", hdBundled = true;
     else if (isDir(cr::saveDir() + "hd-textures")) app->hdDir = cr::saveDir() + "hd-textures";
+    else if (isDir(cr::peekPerUserDir() + "hd-textures")) app->hdDir = cr::peekPerUserDir() + "hd-textures"; // (an earlier install's)
     else app->hdDir = cr::texturesFolder("hd");
     if (!app->hdDir.empty() && app->hdDir.back() != '/') app->hdDir += '/';
     // the replacement models: models/hd/ in the game folder (CR_HD_MODELS elsewhere)

@@ -12,4 +12,4 @@ A font here takes the place of one of those:
   CJK font).
 Several of a kind: the first by file name. A font far wider than Arial can run long lines off the
 message window. The CR_FONT, CR_FONT_BOLD and CR_LATIN_FONT environment variables still come first.
-The log (chaosrings.log in the profile folder) names the font/ files it used.
+The log (chaosrings.log in user/ beside the program, or the per-user folder) names the font/ files it used.

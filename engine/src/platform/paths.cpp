@@ -78,7 +78,8 @@ std::vector<std::string> gameFolders() {
 #endif
     add(base);
     if (char* cwd = SDL_GetCurrentDirectory()) add(cwd), SDL_free(cwd);
-    add(saveDir()); // (the profile folder: where the first start's setup copies the game when the game folder can't be written)
+    add(saveDir()); // (the user folder: where the first start's setup copies the game when the game folder can't be written)
+    if (std::string(saveDirKind()) != "per-user") add(peekPerUserDir()); // (and the per-user folder: an earlier install's copy there)
 #endif
     return out;
 }
@@ -110,8 +111,9 @@ std::string findDataDir(int argc, char** argv) {
     }
     for (const std::string& r : releaseFolders("ios"))
         if (const std::string d = dataIn(r); !d.empty()) return d;
-    { // (the profile folder's ios/: where the first start's setup unpacks an .ipa when the game folder can't be written)
-        const std::string top = saveDir() + "ios/";
+    // (the user folder's ios/ - where the first start's setup unpacks an .ipa when the game folder can't be written -
+    // and the per-user folder's, an earlier install's)
+    for (const std::string& top : {saveDir() + "ios/", launcherDataDir().empty() ? peekPerUserDir() + "ios/" : saveDir() + "ios/"}) {
         if (isDir(top)) {
             std::vector<std::string> tries = {top};
             for (const std::string& a : subfolders(top)) {
@@ -155,12 +157,128 @@ std::string launcherDataDir() {
     return d && *d ? withSlash(d) : std::string();
 }
 
-std::string saveDir() {
-    if (const std::string launcher = launcherDataDir(); !launcher.empty()) return launcher;
+namespace {
+UserDirChoice gChoice = UserDirChoice::Auto;
+std::string gGiven;
+const char* gKind = "per-user";
+std::string gNote; // (what choosing it did: logged once the log is open - saveDirNote)
+
+// `dir` made and a file written in it and removed again
+bool writable(const std::string& dir) {
+    SDL_CreateDirectory(dir.c_str());
+    if (!isDir(dir)) return false;
+    const std::string probe = dir + ".write-test";
+    SDL_IOStream* f = SDL_IOFromFile(probe.c_str(), "wb");
+    if (!f) return false;
+    const bool ok = SDL_WriteIO(f, "x", 1) == 1;
+    SDL_CloseIO(f);
+    SDL_RemovePath(probe.c_str());
+    return ok;
+}
+
+bool isFile(const std::string& p) {
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(p.c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
+}
+
+// the saves and settings of an earlier per-user install copied - never moved - into a portable folder that has
+// none of its own yet (its first start): settings.ini and every .dat, each only where the portable folder lacks it
+void copyEarlierSaves(const std::string& to) {
+    if (isFile(to + "settings.ini")) return;
+    const std::string from = peekPerUserDir();
+    if (from == to) return;
+    int count = 0;
+    char** dats = SDL_GlobDirectory(to.c_str(), "*.dat", 0, &count);
+    SDL_free(dats);
+    if (count > 0) return; // (saves of its own: not a first start)
+    std::vector<std::string> names = {"settings.ini"};
+    char** found = SDL_GlobDirectory(from.c_str(), "*.dat", 0, &count);
+    for (int i = 0; found && i < count; ++i) names.push_back(found[i]);
+    SDL_free(found);
+    int copied = 0;
+    for (const std::string& n : names)
+        if (isFile(from + n) && !isFile(to + n) && SDL_CopyFile((from + n).c_str(), (to + n).c_str())) ++copied;
+    if (copied) gNote += std::to_string(copied) + " file(s) copied from the earlier per-user install " + from + " (left there too)\n";
+}
+
+// user/ beside the program: the program's folder (an AppImage's: the folder holding it; macOS: the one holding the .app)
+std::string portableDir() {
+    const char* basePath = SDL_GetBasePath();
+    std::string base = basePath ? basePath : "";
+#ifdef SDL_PLATFORM_LINUX
+    if (const char* image = SDL_getenv("APPIMAGE"); image && *image) base = std::string(image).substr(0, std::string(image).rfind('/') + 1);
+#endif
+#ifdef SDL_PLATFORM_MACOS
+    if (const size_t app = base.rfind(".app/"); app != std::string::npos) base = base.substr(0, base.rfind('/', app) + 1);
+#endif
+    return base.empty() ? std::string() : withSlash(base) + "user/";
+}
+
+std::string resolveSaveDir() {
+    if (const std::string launcher = launcherDataDir(); !launcher.empty()) return gKind = "RecompLauncher", launcher;
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+    return gKind = "per-user", perUserDir(); // (a phone's app folders)
+#else
+    if (gChoice == UserDirChoice::Given) {
+        const std::string d = withSlash(gGiven);
+        SDL_CreateDirectory(d.c_str());
+        return gKind = "--user-dir", d;
+    }
+    if (gChoice == UserDirChoice::PerUser || gChoice == UserDirChoice::Developer) return gKind = "per-user", perUserDir();
+    const std::string p = portableDir();
+    // (on its own the portable folder is taken where the program's folder is the player's: not an AppImage's
+    // folder or beside a macOS .app - /Applications - unless user/ is there already)
+    bool beside = true;
+#ifdef SDL_PLATFORM_LINUX
+    if (const char* image = SDL_getenv("APPIMAGE"); image && *image) beside = false;
+#endif
+#ifdef SDL_PLATFORM_MACOS
+    beside = false;
+#endif
+    const bool want = gChoice == UserDirChoice::Portable || beside || isDir(p);
+    if (want && !p.empty() && writable(p)) {
+        copyEarlierSaves(p);
+        return gKind = "portable", p;
+    }
+    if (gChoice == UserDirChoice::Portable) gNote += p + " can't be written - the per-user folder instead\n";
+    return gKind = "per-user", perUserDir();
+#endif
+}
+} // namespace
+
+void chooseUserDir(UserDirChoice choice, const std::string& folder) { gChoice = choice, gGiven = folder; }
+
+std::string perUserDir() {
     char* pref = SDL_GetPrefPath("preservation", kProfile);
     std::string out = pref ? withSlash(pref) : std::string("./");
     SDL_free(pref);
     return out;
+}
+
+std::string peekPerUserDir() {
+    const std::string d = perUserDir(); // (SDL_GetPrefPath makes it: taken away again when it's empty, and its parent)
+    if (SDL_RemovePath(d.c_str())) {
+        const std::string parent = d.substr(0, d.find_last_of("/\\", d.size() - 2) + 1);
+        SDL_RemovePath(parent.c_str());
+    }
+    return d;
+}
+
+std::string saveDir() {
+    static const std::string dir = resolveSaveDir();
+    // (RecompLauncher's set later than the first call - never in a start, but in tests - still wins)
+    if (const std::string launcher = launcherDataDir(); !launcher.empty()) return launcher;
+    return dir;
+}
+
+const std::string& saveDirNote() {
+    saveDir();
+    return gNote;
+}
+
+const char* saveDirKind() {
+    saveDir();
+    return launcherDataDir().empty() ? gKind : "RecompLauncher";
 }
 
 } // namespace cr

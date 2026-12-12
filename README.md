@@ -43,7 +43,9 @@ release is.
 ## Install and first start
 
 1. Download the file for your system from the
-   [releases](https://github.com/DuIslingr/CR1-U/releases) and unzip it.
+   [releases](https://github.com/DuIslingr/CR1-U/releases) and unpack it anywhere you can write to. On
+   Linux the `.tar.gz` is the main download (portable, like the Windows `.zip`); the AppImage beside it
+   is one file to run, its settings and saves in the per-user folder.
 2. Start `chaosrings`.
 3. If it doesn't find your game, it asks for it. Pick your copy in the window it opens:
    - **iOS:** the `.ipa` (or any file inside the unpacked `.app`);
@@ -53,12 +55,12 @@ release is.
      Dumps are decrypted for you, as Vita3K's install does.
 
    You can add several before pressing Start. The files the port needs are **copied into the
-   game folder** (or the profile folder, if the game folder can't be written), so the originals
+   game folder** (or the user folder, if the game folder can't be written), so the originals
    can be moved or deleted afterwards.
 
 - **Windows:** if SmartScreen warns about an unsigned program, choose *More info*, *Run anyway*.
 - **macOS:** right-click `chaosrings.app` and choose *Open* (it isn't signed).
-- **Linux:** `chmod +x` the AppImage, then run it.
+- **Linux:** run `chaosrings` from the unpacked `.tar.gz` (or `chmod +x` the AppImage, then run it).
 - **iPhone / iPad (iOS 15+):** the download's `.ipa` is unsigned: sideload it with AltStore, Sideloadly or
   the like (they sign it with your Apple ID). Put your copy into the app's folder in the Files app (*On My
   iPhone / iPad > Chaos Rings*, or Finder's Files tab with the device connected): `ios/` (the `.app`, or
@@ -115,10 +117,14 @@ read from it only while it is the language. It works over the iOS copy, the Vita
 Vita copy as the game shows its translated title screens too). `--translation <folder or cr1.psarc>`
 (or `CR_TRANSLATION`) gives one from elsewhere; `--language 8` starts in it.
 
-**Settings and saves** live in your profile folder, not the game folder:
+**Settings and saves** (with the log and the port's other files) live in `user/` beside the program,
+so deleting the game folder removes them and the folder can be moved or copied whole. Where that folder
+can't be written - a system install, the AppImage, a phone - they go to the per-user folder instead:
 `~/.local/share/preservation/ChaosRingsHD/` (Linux), `%APPDATA%\preservation\ChaosRingsHD\`
-(Windows), `~/Library/Application Support/preservation/ChaosRingsHD/` (macOS).
-Started from [RecompLauncher](https://recomplauncher.com), everything stays in the game's own data
+(Windows), `~/Library/Application Support/preservation/ChaosRingsHD/` (macOS; the `.app` uses it unless
+`user/` is beside it or `--portable` is given). The first portable start copies the saves and settings of
+an earlier per-user install (they stay there too). `--portable`, `--per-user` and `--user-dir <folder>`
+choose; `chaosrings --help` lists every flag. Started from [RecompLauncher](https://recomplauncher.com), everything stays in the game's own data
 folder instead (`recompdata/`): settings, saves and the log in it, your copy and the game folder's
 places in its `game/`.
 
@@ -197,7 +203,7 @@ To use your own, put .ttf / .otf / .ttc files in the game folder's `font/`: one 
 characters replaces the CJK font (a second named `...bold...` the Japanese bold), one without
 replaces Arial. Its `README.txt` has the details; with the folder empty nothing changes.
 
-With Vulkan, the profile folder keeps `vulkan-pipelines.bin` so later starts and new screens don't
+With Vulkan, the user folder keeps `vulkan-pipelines.bin` so later starts and new screens don't
 compile the graphics pipelines again. It is safe to delete; a new GPU or driver starts it afresh.
 
 ## Extras
@@ -256,7 +262,7 @@ You need a C++17 compiler; CMake downloads and builds SDL3 if it isn't installed
 the default renderer (OpenGL 3.3 / ES 3.0 with `--renderer gl`, or when Vulkan can't start). Put
 your copy in `engine/build/` (or wherever you start it from) as described above.
 
-Every push is built by CI (`.github/workflows/build.yml`) for Linux (AppImage), Windows, macOS
+Every push is built by CI (`.github/workflows/build.yml`) for Linux (`.tar.gz` and AppImage), Windows, macOS
 (universal `.app`), Android (APK) and iOS (unsigned `.ipa`). The Windows, macOS, Android and iOS builds, DLSS, FSR 4,
 `-DCR_GLES=ON`, the tools, the self-test (`--selftest`), the self-playing `--explore` and
 `--capture` are covered in [docs/ENGINE.md](docs/ENGINE.md#building).

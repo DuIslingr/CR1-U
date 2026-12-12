@@ -45,8 +45,26 @@ std::string texturesFolder(const char* which);
 // models/<which>/ in the game folder (the model bridge's export / hd)
 std::string modelsFolder(const char* which);
 
-// Writable per-user directory for saves and settings (ends with a separator).
+// Where saves, settings.ini, the log and the port's other files go (ends with a separator). Portable by
+// default: user/ beside the program (the folder holding the .AppImage or the .app counts as beside it only
+// when asked - --portable - or when that user/ already exists), else the per-user folder when that one can't
+// be written (a system install, an AppImage's mount, a phone). RecompLauncher's data folder wins over all,
+// then the command line's choice (chooseUserDir). Decided once, at the first call.
 std::string saveDir();
+
+// The command line's choice of saveDir, made before anything is written: --user-dir <folder>, --portable,
+// --per-user (developer runs - the self-test, captures, exports - take the per-user folder unless told)
+enum class UserDirChoice { Auto, Portable, PerUser, Given, Developer };
+void chooseUserDir(UserDirChoice choice, const std::string& folder = std::string());
+// The system's per-user folder for the game (Linux ~/.local/share/preservation/ChaosRingsHD/, Windows
+// %APPDATA%\preservation\ChaosRingsHD\, macOS ~/Library/Application Support/...), ends with a separator
+std::string perUserDir();
+// The same without leaving it made when it wasn't there (only to look in it)
+std::string peekPerUserDir();
+// What saveDir() is, for the log and --help: "portable", "per-user", "--user-dir", "RecompLauncher"
+const char* saveDirKind();
+// What choosing it did, a line each ("" nothing): saves copied from the per-user folder, --portable not possible
+const std::string& saveDirNote();
 
 // RecompLauncher's data folder for this game (RECOMPLAUNCHER_DATA, set when the launcher starts it;
 // ends with a separator), "" when not started by it. Then everything the port writes goes there and
