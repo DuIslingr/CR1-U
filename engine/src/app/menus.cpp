@@ -2125,6 +2125,7 @@ void campOpenPage(App& app, int i, bool sound) {
         return;
     }
     if (sound) menuSound(app, se::kChoose);
+    c.facesStay = false;
     c.anim = 0;
     c.member = 0;
     c.statusView = 0;
@@ -2204,6 +2205,11 @@ void campBack(App& app) {
             c.phase = App::Camp::Member;
             return;
         }
+        // (CampMain 6 left the face boards - window 2 - on for Equip and Status, and CampMain 9 puts only the others
+        // on again for them: the boards their member choice put back stay where they are. Items' and Genes' come in
+        // again with WinDispOn(2, -240), and so do a face board tap's - its page 5 took them off and puts them on;
+        // 2.2.0 decomp 63294-63336, 64106-64152. metastigma's fork, PR #19)
+        c.facesStay = !c.direct;
         c.pageOut = 1;
         return;
     case App::Camp::Status:
@@ -2220,6 +2226,7 @@ void campBack(App& app) {
             c.statusView = 0;
             return;
         }
+        c.facesStay = true; // (as Equip's)
         c.pageOut = 1;
         return;
     case App::Camp::Genes:
@@ -2519,6 +2526,7 @@ void stepCamp(App& app) {
         c.anim = 0;
         campTrackPhase(c);
     }
+    if (c.page == App::Camp::Main && c.facesStay && c.anim >= 4) c.facesStay = false; // (the main page's others in)
     stepCampScroll(app);
     ++c.mark;
     if (c.notice && app.dialogue.empty()) { // the message closed: on to what was asked (CampMain 2)
@@ -3846,8 +3854,8 @@ void drawCamp(App& app) {
     // The face boards (window 2): the main screen's and the Items member choice's (CampMainPrc 0's 3); Equip's and
     // Status's (they keep the main screen's) are their pages' below
     if (main || items) {
-        const float faceK = main ? out : std::min(out, 1 - std::min(ease, campPhaseEase(app, App::Camp::Member)));
-        const float faceA = main ? outA : faceK == out ? outA : faceK;
+        const float faceK = main ? (c.facesStay ? leaveK : out) : std::min(out, 1 - std::min(ease, campPhaseEase(app, App::Camp::Member)));
+        const float faceA = main ? (c.facesStay ? leaveA : outA) : faceK == out ? outA : faceK;
         for (int k = 0; k < campMembers(app); ++k) {
             const int ch = campCharacter(app, k);
             int hp, hpMax, mp, mpMax;

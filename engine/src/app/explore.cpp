@@ -10029,7 +10029,8 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
         // Items is chosen / after Back from it. Any view@n: n frames after its last key (the earlier ones each
         // settled first), mid-way through a state change's windows (campSlide); and member (Items' member choice),
         // category (Items, the next category), switch (Equip, the other member's slots), turn (Status, the board to
-        // the equipment), statusback (Status, its Back), slotsback (Equip, the slots' Back), options (Options chosen)
+        // the equipment), statusback (Status, its Back), slotsback (Equip, the slots' Back), options (Options chosen),
+        // equipout / statusout (Back from Equip's / Status's member choice to the main page)
         const std::string& v0 = app.captureCampView;
         const size_t at = v0.find('@');
         const std::string v = v0.substr(0, at);
@@ -10069,6 +10070,9 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
             if (v == "status" || v == "turn" || v == "statusback") app.camp.cursor = 3, key(SDLK_RETURN), key(SDLK_RETURN);
             if (v == "turn") key(SDLK_RIGHT);
             if (v == "statusback") key(SDLK_ESCAPE);
+            // (equipout / statusout: Back from the page's member choice to the main page - the face boards stay)
+            if (v == "equipout") app.camp.cursor = 1, key(SDLK_RETURN), key(SDLK_ESCAPE);
+            if (v == "statusout") app.camp.cursor = 3, key(SDLK_RETURN), key(SDLK_ESCAPE);
             if (v == "options") app.camp.cursor = 4, key(SDLK_RETURN);
             if (v == "genes" || v == "plate" || v == "entries") app.game.items[481] = 1, app.game.items[108] = 1, app.game.items[94] = 1;
             if (v == "genes") app.camp.cursor = 2, key(SDLK_RETURN), key(SDLK_DOWN), key(SDLK_DOWN);
