@@ -81,6 +81,12 @@ msgid "Cheats"
 msgstr "Cheats"
 
 #: src/app/scene_fx.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+"Die Vita-Spielstände wurden kopiert, aber der Spielstand des Spiels konnte nicht daraus erstellt werden. Dein bisheriger Spielstand wird weiter verwendet; versuche den Import erneut."
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "Textsprache"
 

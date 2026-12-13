@@ -9423,7 +9423,7 @@ int runExportModels(App& app, const char* dirArg) {
         }
     }
     std::printf("%d models written (%zu MB), %d failed\n", written, bytes >> 20, failed);
-    return failed && !written ? 1 : 0;
+    return failed ? 1 : 0; // (any model not exported: as the textures' export - a partial set isn't the set)
 }
 
 int runExportTextures(App& app, const char* dirArg) {

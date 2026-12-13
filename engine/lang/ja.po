@@ -81,6 +81,12 @@ msgid "Cheats"
 msgstr "チート"
 
 #: src/app/scene_fx.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+"Vitaのセーブデータはコピーされましたが、ゲームのセーブデータを作成できませんでした。以前のセーブデータがそのまま使われます。もう一度インポートしてください。"
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "テキスト言語"
 

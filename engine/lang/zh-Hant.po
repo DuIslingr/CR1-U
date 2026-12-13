@@ -81,6 +81,11 @@ msgid "Cheats"
 msgstr "作弊"
 
 #: src/app/scene_fx.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr "Vita 存檔已複製，但無法用它們產生遊戲存檔。仍在使用你之前的存檔；請重新匯入。"
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "文字語言"
 
