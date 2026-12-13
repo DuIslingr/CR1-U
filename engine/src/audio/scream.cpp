@@ -57,11 +57,16 @@ bool parseScreamBank(const std::vector<uint8_t>& file, std::vector<PcmSound>& ou
     const size_t size = file.size();
     if (size < 0x20) return fail("too short");
     const uint32_t sb = le32(d + 0x08), data = le32(d + 0x10);
-    if (sb + 0x40 > size || std::memcmp(d + sb, "SBlk", 4) != 0) return fail("no SBlk block");
+    if (sb > size || size - sb < 0x40 || std::memcmp(d + sb, "SBlk", 4) != 0) return fail("no SBlk block"); // (no u32 wrap)
     if (le32(d + sb + 4) != 9) return fail("SBlk version not 9");
     const int sounds = le16(d + sb + 0x16);
     const size_t t1 = sb + le32(d + sb + 0x1c), t2 = sb + le32(d + sb + 0x20), t3 = sb + le32(d + sb + 0x34);
     out.assign(size_t(sounds), PcmSound());
+    // Sounds can share one wave, each keeping its own decoded copy (3.5 bytes of PCM per byte of HE-VAG):
+    // the whole capped, so a bank whose thousands of sounds name one big wave can't ask for gigabytes.
+    // (sndeff.bnk: 253 sounds, 65 MB decoded)
+    constexpr size_t kDecodedBudget = size_t(512) << 20;
+    size_t decoded = 0;
     for (int s = 0; s < sounds; ++s) {
         const size_t e = t1 + 12 * size_t(s);
         if (e + 12 > size) return fail("sound table past the end");
@@ -78,8 +83,11 @@ bool parseScreamBank(const std::vector<uint8_t>& file, std::vector<PcmSound>& ou
             if (len < 0x20 || off + len > size) break;
             const uint32_t subtype = le32(d + off);
             if (subtype != 0 && subtype != 3) break; // (only mono / stereo HE-VAG here)
+            const int channels = subtype == 3 ? 2 : 1;
+            decoded += (len - 0x20) / 16 / size_t(channels) * 28 * size_t(channels) * 2;
+            if (decoded > kDecodedBudget) return fail("more decoded sound than a bank holds");
             PcmSound& p = out[size_t(s)];
-            p.channels = subtype == 3 ? 2 : 1;
+            p.channels = channels;
             p.rate = noteRate(d[h + 2], d[h + 3]);
             p.bits = 16;
             std::vector<int16_t> pcm;

@@ -73,7 +73,8 @@ bool loadStageCamera(const std::string& dataDir, int mapNumber, StageCamera& out
         }
         const size_t rec = p + kStageEntrySize;
         int16_t w = 0, h = 0, radius = -1;
-        if (!rd(f, rec + 40, w) || !rd(f, rec + 42, h)) continue;
+        // (the record whole, through lookHeight at +70: a file cut short is no camera)
+        if (rec + 72 > f.size() || !rd(f, rec + 40, w) || !rd(f, rec + 42, h)) continue;
         rd(f, rec + 68, radius);
         for (int k = 0; k < 4; ++k) {
             int16_t v = 0;
@@ -124,6 +125,7 @@ int areaForMap(int mapNumber, int currentArea) {
 
 bool EventFile::load(const std::string& dataDir, int area, std::string* error) {
     data_.clear();
+    fan_.clear(); // (the translation's lookups come before loaded(): none of the last area's after a failure)
     area_ = -1;
     if (area < 0 || area >= kNumAreas) {
         if (error) *error = "bad area " + std::to_string(area);
@@ -142,7 +144,6 @@ bool EventFile::load(const std::string& dataDir, int area, std::string* error) {
         }
     data_ = std::move(f);
     area_ = area;
-    fan_.clear();
     if (fanReader() && (!fanReader()(kAreaEventFile[area], fan_) || fan_.size() < 0x30)) fan_.clear();
     return true;
 }
@@ -190,21 +191,24 @@ uint32_t EventFile::sceneOffset(int n) const {
     if (n < 1 || !rd(data_, sec_[6], first) || first <= sec_[6] || sec_[6] + 4 * size_t(n) > first ||
         !rd(data_, sec_[6] + 4 * size_t(n - 1), off))
         return 0;
-    return off + 8 <= data_.size() ? off : 0;
+    return off < data_.size() && data_.size() - off >= 8 ? off : 0;
 }
 
 uint32_t EventFile::npcList(int mapNumber) const {
     if (!loaded()) return 0;
     // Section 2 holds one u32 per map of the area, followed by the lists themselves: indexes past
     // the first list are junk (j001_d05 map 90, j001_t91 maps beyond its rooms)
+    // (the slots end at the first list, else at section 3 - j001_t99's section 3 offset is 0: the file's end)
     const int index = mapNumber - kAreaFirstMap[area_];
-    uint32_t list = 0, first = UINT32_MAX;
-    for (size_t p = sec_[2]; p < first && p + 4 <= sec_[3]; p += 4) {
+    uint32_t list = 0;
+    const size_t limit = sec_[3] > sec_[2] ? sec_[3] : data_.size();
+    size_t first = limit;
+    for (size_t p = sec_[2]; p < first && p + 4 <= limit; p += 4) {
         uint32_t v = 0;
         rd(data_, p, v);
         if (v > sec_[2] && v < first) first = v;
     }
-    if (index < 0 || sec_[2] + 4 * size_t(index) >= first) return 0;
+    if (index < 0 || sec_[2] + 4 * size_t(index) + 4 > first) return 0;
     if (!rd(data_, sec_[2] + 4 * size_t(index), list) || list == 0 || list >= data_.size()) return 0;
     return list;
 }
@@ -310,12 +314,14 @@ bool decodeMessage(const std::vector<uint8_t>& data, size_t msg, const std::func
         lines.assign(1, std::string());
         kept = 0;
     };
+    bool ended = false;
     for (size_t q = msg; q + 2 <= data.size(); q += 2) {
         uint16_t u = 0;
         rd(data, q, u);
         if (u == 0 || u == 0x13 || u == 0x14) {
             if (info && u == 0x14) info->closeAfter = std::max(0, lastPause);
             if (info) info->closeCutsVoice = u == 0;
+            ended = true;
             break;
         }
         if (u == 0x1a) { // a timed pause in the typing
@@ -393,14 +399,23 @@ bool decodeMessage(const std::vector<uint8_t>& data, size_t msg, const std::func
         }
         if (u < 0x20) continue;
         uint32_t c = u;
-        if (u >= 0xD800 && u < 0xDC00) { // surrogate pair
+        if (u >= 0xD800 && u < 0xE000) { // surrogate pair (one alone: U+FFFD, not a malformed UTF-8 sequence)
             uint16_t lo = 0;
-            if (rd(data, q + 2, lo) && lo >= 0xDC00 && lo < 0xE000) {
+            if (u < 0xDC00 && rd(data, q + 2, lo) && lo >= 0xDC00 && lo < 0xE000) {
                 c = 0x10000 + (uint32_t(u - 0xD800) << 10) + (lo - 0xDC00);
                 q += 2;
+            } else {
+                c = 0xFFFD;
             }
         }
         appendUtf8(lines.back(), c);
+    }
+    // Every message of the releases ends with 0 / 0x13 / 0x14; one that runs into the file's end (a
+    // control's parameter cut off with it) is broken - a translation's then falls back to English
+    if (!ended) {
+        pages.clear();
+        if (info) *info = MessageInfo();
+        return false;
     }
     newPage();
     return true; // found; a message can be empty (`1a 01 14`: a timed pause with no text)
@@ -408,12 +423,14 @@ bool decodeMessage(const std::vector<uint8_t>& data, size_t msg, const std::func
 
 // Two-level table: u32 block offsets (ending where the first block starts), each block a table
 // of `perBlock` u32 message offsets; all relative to the file start.
+// Offset 0 at either level is no table / block (the header's words would read as offsets: j001_p01's
+// English has a zero block, messages 1300-1599)
 bool lookupMessage(const std::vector<uint8_t>& data, uint32_t table, int m, int perBlock, uint32_t& msg) {
     uint32_t first = 0, block = 0;
-    if (m < 0 || !rd(data, table, first)) return false;
+    if (m < 0 || table == 0 || !rd(data, table, first)) return false;
     const size_t slot = table + 4 * size_t(m / perBlock);
-    return slot < first && rd(data, slot, block) && rd(data, block + 4 * size_t(m % perBlock), msg) && msg != 0 &&
-           msg < data.size();
+    return slot < first && rd(data, slot, block) && block != 0 && rd(data, block + 4 * size_t(m % perBlock), msg) &&
+           msg != 0 && msg < data.size();
 }
 
 } // namespace
@@ -452,6 +469,7 @@ bool SystemText::hasLanguage(int language) const {
 
 bool SystemText::load(const std::string& dataDir) {
     fan_.clear();
+    data_.clear(); // (readFile leaves it as it was when it fails: no text of an earlier folder)
     if (fanReader() && (!fanReader()("sys.evt", fan_) || fan_.size() <= 8)) fan_.clear();
     return readFile(dataDir + "sys.evt", data_) && data_.size() > 8;
 }

@@ -1,5 +1,7 @@
 #include "core/lzw.hpp"
 
+#include <algorithm>
+
 namespace cr {
 
 namespace {
@@ -39,7 +41,8 @@ struct BitReader {
         return code;
     }
 
-    // Skips to the end of the sub-block chain so the caller learns the stream length.
+    // Skips to the end of the sub-block chain so the caller learns the stream length (at most the
+    // data's end: a stream's last block can claim more bytes than follow it - c118.bin's texture)
     size_t finish() {
         pos += blockLeft;
         blockLeft = 0;
@@ -48,7 +51,7 @@ struct BitReader {
             if (n == 0) break;
             pos += n;
         }
-        return pos;
+        return std::min(pos, size);
     }
 };
 
@@ -74,7 +77,9 @@ bool lzwDecode(const uint8_t* data, size_t size, size_t pos, std::vector<uint8_t
     }
 
     out.clear();
-    if (expected) out.reserve(expected);
+    // (a hint, from the file: reserved up to 64 MB - 0xffffffff from a damaged header would throw
+    // before a code is read; the output still grows past it as the codes say)
+    if (expected) out.reserve(std::min<size_t>(expected, size_t(64) << 20));
 
     BitReader br{data, size, pos + 1};
     int width = minSize + 1;
@@ -93,7 +98,10 @@ bool lzwDecode(const uint8_t* data, size_t size, size_t pos, std::vector<uint8_t
 
     for (;;) {
         const int code = br.read(width);
-        if (code < 0 || code == eoi) break;
+        // The data running out before the end code is a stream cut short: its output is a prefix,
+        // not the texture / record (every stream of the releases ends with the code)
+        if (code < 0) return false;
+        if (code == eoi) break;
         if (code == clear) {
             width = minSize + 1;
             next = clear + 2;

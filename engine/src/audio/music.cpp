@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -50,25 +51,30 @@ size_t descLen(const uint8_t* p, const uint8_t* end, const uint8_t*& next) {
     return n;
 }
 
-// Finds the DecoderSpecificInfo (tag 5) inside an ESDS magic cookie
-bool findAsc(const uint8_t* p, const uint8_t* end, std::vector<uint8_t>& out) {
-    while (p + 2 <= end) {
+// Finds the DecoderSpecificInfo (tag 5) inside an ESDS magic cookie (ES_Descriptor 3 > DecoderConfig
+// 4 > 5: `depth` stops a cookie of descriptors nested without end). Every field is checked against
+// what is left of its descriptor before it is read.
+bool findAsc(const uint8_t* p, const uint8_t* end, std::vector<uint8_t>& out, int depth = 0) {
+    if (depth > 4) return false;
+    while (end - p >= 2) {
         const uint8_t tag = *p++;
         const uint8_t* body;
         const size_t len = descLen(p, end, body);
-        if (body + len > end) return false;
-        if (tag == 5) { out.assign(body, body + len); return true; }
-        if (tag == 3) { // ES_Descriptor: ES_ID(2), flags(1) [+ optional fields], then sub-descriptors
+        if (len > size_t(end - body)) return false;
+        const uint8_t* const bodyEnd = body + len;
+        if (tag == 5) { out.assign(body, bodyEnd); return true; }
+        if (tag == 3 && len >= 3) { // ES_Descriptor: ES_ID(2), flags(1) [+ optional fields], then sub-descriptors
             const uint8_t flags = body[2];
             const uint8_t* q = body + 3;
-            if (flags & 0x80) q += 2;
-            if (flags & 0x40) q += 1 + *q;
-            if (flags & 0x20) q += 2;
-            if (findAsc(q, body + len, out)) return true;
-        } else if (tag == 4) { // DecoderConfigDescriptor: 13 bytes, then sub-descriptors
-            if (findAsc(body + 13, body + len, out)) return true;
+            bool fits = true;
+            if (flags & 0x80) fits = bodyEnd - q >= 2 && (q += 2, true);
+            if (fits && (flags & 0x40)) fits = bodyEnd - q >= 1 && bodyEnd - q - 1 >= *q && (q += 1 + *q, true);
+            if (fits && (flags & 0x20)) fits = bodyEnd - q >= 2 && (q += 2, true);
+            if (fits && findAsc(q, bodyEnd, out, depth + 1)) return true;
+        } else if (tag == 4 && len >= 13) { // DecoderConfigDescriptor: 13 bytes, then sub-descriptors
+            if (findAsc(body + 13, bodyEnd, out, depth + 1)) return true;
         }
-        p = body + len;
+        p = bodyEnd;
     }
     return false;
 }
@@ -80,6 +86,7 @@ bool parseCafAac(const std::vector<uint8_t>& file, CafAac& out, std::string* err
     const uint8_t* f = file.data();
     const size_t size = file.size();
     if (size < 8 || std::memcmp(f, "caff", 4) != 0) return fail("not a CAF file");
+    out = CafAac(); // (nothing of a track parsed into it before: its packets, its cookie)
     std::vector<uint64_t> sizes;
     bool desc = false, data = false;
     for (size_t p = 8; p + 12 <= size;) {
@@ -91,6 +98,10 @@ bool parseCafAac(const std::vector<uint8_t>& file, CafAac& out, std::string* err
             uint64_t rb = be64(c);
             double rate;
             std::memcpy(&rate, &rb, 8);
+            // (checked before the conversions: a NaN or huge rate to int is undefined; channels and
+            // frames per packet size the PCM copies)
+            if (!std::isfinite(rate) || rate < 1 || rate > 1e6) return fail("bad sample rate");
+            if (be32(c + 20) == 0 || be32(c + 20) > 1u << 16 || be32(c + 24) == 0 || be32(c + 24) > 8) return fail("bad channels / frames per packet");
             out.rate = int(rate + 0.5);
             out.framesPerPacket = int(be32(c + 20));
             out.channels = int(be32(c + 24));
@@ -102,6 +113,9 @@ bool parseCafAac(const std::vector<uint8_t>& file, CafAac& out, std::string* err
             out.validFrames = int64_t(be64(c + 8));
             out.priming = int(be32(c + 16));
             out.remainder = int(be32(c + 20));
+            // (priming + validFrames is the trim's end, update(): both in range, their sum can't overflow)
+            if (out.validFrames < 0 || out.validFrames > (int64_t(1) << 48) || out.priming < 0 || out.remainder < 0)
+                return fail("bad packet table");
             const uint8_t* q = c + 24;
             for (uint64_t i = 0; i < n && q < c + len; ++i) { // variable-length big-endian sizes
                 uint64_t v = 0;
@@ -121,7 +135,7 @@ bool parseCafAac(const std::vector<uint8_t>& file, CafAac& out, std::string* err
     if (!desc || !data || out.config.empty() || sizes.empty()) return fail("missing desc / kuki / pakt / data");
     uint64_t at = 0;
     for (uint64_t s : sizes) {
-        if (at + s > out.data.size()) return fail("packet table past the data");
+        if (s > out.data.size() - at) return fail("packet table past the data"); // (at <= the size: no wrap)
         out.offset.push_back(uint32_t(at));
         out.size.push_back(uint32_t(s));
         at += s;
@@ -139,6 +153,10 @@ struct MusicPlayer::Impl {
     int loopPacket = 0;
     bool loops = true;
     bool finished = false;
+    // PCM queued since the track started or last went back to its loop: a pass without any (data that
+    // doesn't decode, a loop point at the very end, a queue that takes nothing) ends the track rather
+    // than seeking back for ever inside one update()
+    bool progressed = false;
     // The Vita's track: superframe `sf` next, `pos` the next frame out (after the encoder delay),
     // ending at `end` (the loop's end + 1 while looping)
     bool vita = false;
@@ -183,8 +201,9 @@ struct MusicPlayer::Impl {
         frames = 0;
         if (!dec || i >= track.size.size()) return nullptr;
         NeAACDecFrameInfo info;
-        void* pcm = NeAACDecDecode(dec, &info, &track.data[track.offset[i]], track.size[i]);
-        if (info.error || !pcm) return nullptr;
+        void* pcm = NeAACDecDecode(dec, &info, track.data.data() + track.offset[i], track.size[i]);
+        // (a frame of other channels than the stream's: the copy is sized by the stream's)
+        if (info.error || !pcm || int(info.channels) != track.channels) return nullptr;
         frames = int(info.samples / std::max<unsigned char>(info.channels, 1));
         return static_cast<const int16_t*>(pcm);
     }
@@ -223,7 +242,7 @@ bool decodeTrack(const std::string& dataDir, int t, int64_t& frames, uint64_t& h
     }
     for (size_t i = 0; i < caf.size.size(); ++i) {
         NeAACDecFrameInfo info;
-        void* pcm = NeAACDecDecode(dec, &info, &caf.data[caf.offset[i]], caf.size[i]);
+        void* pcm = NeAACDecDecode(dec, &info, caf.data.data() + caf.offset[i], caf.size[i]);
         if (info.error || !pcm) continue;
         const auto* b = static_cast<const uint8_t*>(pcm);
         for (unsigned long k = 0; k < info.samples * 2; ++k) hash = (hash ^ b[k]) * 1099511628211ull;
@@ -291,8 +310,9 @@ void MusicPlayer::command(uint32_t v) {
     { // the Vita's cr_mNN.at9 for bgmNN
         std::vector<uint8_t> file;
         At9File at9;
+        At9Decoder probe; // (a config the decoder refuses: on to Android's / the CAF, the track playing kept till then)
         const std::string name = std::string("cr_m") + (kBgmFile[t] + 3) + ".at9";
-        if (vita_ && vita_(name, file) && parseAt9(file, at9, &err)) {
+        if (vita_ && vita_(name, file) && parseAt9(file, at9, &err) && probe.open(at9)) {
             stopNow();
             Impl& m = *impl_;
             m.at9Bytes = std::move(file);
@@ -302,6 +322,7 @@ void MusicPlayer::command(uint32_t v) {
             if (!m.stream || !SDL_BindAudioStream(m.device, m.stream)) { stopNow(); return; }
             m.vita = true;
             m.finished = false;
+            m.progressed = false;
             m.loops = kBgmRepeat[t] > 0 && m.at9.loopStart >= 0;
             m.end = m.loops ? m.at9.loopEnd + 1 : m.at9.samples;
             track_ = t;
@@ -331,6 +352,7 @@ void MusicPlayer::command(uint32_t v) {
                 if (!m.stream || !SDL_BindAudioStream(m.device, m.stream)) { stopNow(); return; }
                 m.vita = false;
                 m.finished = false;
+                m.progressed = false;
                 m.oggLoop = kOggLoop[t];
                 track_ = t;
                 fade_ = 1.0f;
@@ -362,6 +384,7 @@ void MusicPlayer::command(uint32_t v) {
     impl_->framesOut = 0;
     impl_->firstPass = true;
     impl_->finished = false;
+    impl_->progressed = false;
     impl_->loopPacket = std::min(kBgmRepeat[t], int(impl_->track.size.size()) - 1);
     impl_->loops = kBgmRepeat[t] > 0;
     track_ = t;
@@ -387,11 +410,13 @@ void MusicPlayer::update(float dt) {
         while (!m.finished && SDL_GetAudioStreamQueued(m.stream) < ahead) {
             const int n = stb_vorbis_get_samples_short_interleaved(m.ogg, m.oggChannels, m.oggBuf.data(), int(m.oggBuf.size()));
             if (n > 0) {
-                SDL_PutAudioStreamData(m.stream, m.oggBuf.data(), n * m.oggChannels * 2);
+                if (!SDL_PutAudioStreamData(m.stream, m.oggBuf.data(), n * m.oggChannels * 2)) { m.finished = true; break; }
+                m.progressed = true;
                 continue;
             }
             // the end: back to the loop point (SndBgmPlayerCallback's ov_pcm_seek), or done
-            if (m.oggLoop < 0 || !stb_vorbis_seek(m.ogg, unsigned(m.oggLoop))) { m.finished = true; SDL_FlushAudioStream(m.stream); break; }
+            if (m.oggLoop < 0 || !m.progressed || !stb_vorbis_seek(m.ogg, unsigned(m.oggLoop))) { m.finished = true; SDL_FlushAudioStream(m.stream); break; }
+            m.progressed = false;
         }
         return;
     }
@@ -401,15 +426,21 @@ void MusicPlayer::update(float dt) {
         const int64_t s = m.at9Dec.superframeSamples();
         while (!m.finished && SDL_GetAudioStreamQueued(m.stream) < ahead) {
             if (m.pos >= m.end) {
-                if (!m.loops || !m.at9Seek(m.at9.loopStart)) { m.finished = true; SDL_FlushAudioStream(m.stream); break; }
+                if (!m.loops || !m.progressed || !m.at9Seek(m.at9.loopStart)) { m.finished = true; SDL_FlushAudioStream(m.stream); break; }
+                m.progressed = false;
                 continue;
             }
             if (!m.at9Dec.decode(m.sf, m.block)) { m.pos = m.end; continue; } // (the data ran out: the end)
             const int64_t from = int64_t(m.sf) * s - m.at9.delay; // this superframe's first frame
             ++m.sf;
             const int64_t a = std::max(m.pos, from), b = std::min(from + s, m.end);
-            if (b > a)
-                SDL_PutAudioStreamData(m.stream, m.block.data() + (a - from) * m.at9.channels, int((b - a) * m.at9.channels * 2));
+            if (b > a) {
+                if (!SDL_PutAudioStreamData(m.stream, m.block.data() + (a - from) * m.at9.channels, int((b - a) * m.at9.channels * 2))) {
+                    m.finished = true;
+                    break;
+                }
+                m.progressed = true;
+            }
             m.pos = std::max(m.pos, b);
         }
         return;
@@ -419,10 +450,10 @@ void MusicPlayer::update(float dt) {
     const int ahead = m.track.rate * m.track.channels * 2 / 2; // keep half a second queued
     while (!m.finished && SDL_GetAudioStreamQueued(m.stream) < ahead) {
         if (m.packet >= m.track.size.size()) {
-            if (!m.loops) { m.finished = true; SDL_FlushAudioStream(m.stream); break; }
+            if (!m.loops || !m.progressed || !m.openDecoder()) { m.finished = true; SDL_FlushAudioStream(m.stream); break; }
             // Loop: restart the decoder one packet early (its output primes the overlap) and
             // resume at the repeat packet
-            m.openDecoder();
+            m.progressed = false;
             int dummy;
             if (m.loopPacket > 0) m.decode(size_t(m.loopPacket - 1), dummy);
             m.packet = size_t(m.loopPacket);
@@ -439,8 +470,13 @@ void MusicPlayer::update(float dt) {
         if (m.firstPass && packetStart < m.track.priming) begin = std::min<int64_t>(frames, m.track.priming - packetStart);
         const int64_t validEnd = int64_t(m.track.priming) + m.track.validFrames;
         if (m.track.validFrames > 0 && packetStart + end > validEnd) end = std::max<int64_t>(begin, validEnd - packetStart);
-        if (end > begin)
-            SDL_PutAudioStreamData(m.stream, pcm + begin * m.track.channels, int((end - begin) * m.track.channels * 2));
+        if (end > begin) {
+            if (!SDL_PutAudioStreamData(m.stream, pcm + begin * m.track.channels, int((end - begin) * m.track.channels * 2))) {
+                m.finished = true;
+                break;
+            }
+            m.progressed = true;
+        }
     }
 #endif
 }

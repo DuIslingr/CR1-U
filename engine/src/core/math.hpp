@@ -62,7 +62,10 @@ struct Mat4 {
         const float A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
         const float det = a * A + b * B + c * C;
         Mat4 r;
-        if (std::fabs(det) < 1e-12f) return r;
+        // Singular against the columns' lengths, not an absolute bound: a node at scale 1e-5 inverts
+        // (det 1e-15) and only a collapsed one - an effect's node at scale 0 - gives the identity
+        const float columns = std::sqrt(a * a + d * d + g * g) * std::sqrt(b * b + e * e + h * h) * std::sqrt(c * c + f * f + i * i);
+        if (!(std::fabs(det) > 1e-6f * columns)) return r;
         const float inv = 1.0f / det;
         r.m[0] = A * inv;                  r.m[4] = -(b * i - c * h) * inv;  r.m[8] = (b * f - c * e) * inv;
         r.m[1] = B * inv;                  r.m[5] = (a * i - c * g) * inv;   r.m[9] = -(a * f - c * d) * inv;

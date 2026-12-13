@@ -99,10 +99,12 @@ struct Node {
 };
 
 // a page's integrity value: version 5 over the page past its parent's number; 3 and 4 chained over
-// its own hash slots (a leaf's keys', an internal node's children's)
-void pageIcv(const uint8_t ik[20], uint32_t version, const Node& n, uint8_t out[20]) {
-    if (version >= 5) return crypto::hmacSha1(n.p + 4, kPage - 4, ik, 20, out);
+// its own hash slots (a leaf's keys', an internal node's children's) - false for a page whose kind
+// or count is no node's (its slots would run past the page: readTree checks them only after this)
+bool pageIcv(const uint8_t ik[20], uint32_t version, const Node& n, uint8_t out[20]) {
+    if (version >= 5) return crypto::hmacSha1(n.p + 4, kPage - 4, ik, 20, out), true;
     std::memset(out, 0, 20);
+    if (n.kind() > 1 || n.count() > 9) return false;
     const uint32_t m = n.kind() == 0 ? n.count() : n.count() + 1;
     for (uint32_t i = 0; i < m; ++i) {
         uint8_t msg[40];
@@ -110,6 +112,7 @@ void pageIcv(const uint8_t ik[20], uint32_t version, const Node& n, uint8_t out[
         std::memcpy(msg + 20, n.hash(int(i)), 20);
         crypto::hmacSha1(msg, 40, ik, 20, out);
     }
+    return true;
 }
 
 } // namespace
@@ -173,6 +176,7 @@ const char* failureName(Failure f) {
     case Failure::Incomplete: return "incomplete";
     case Failure::Damaged: return "damaged";
     case Failure::IoError: return "I/O error";
+    case Failure::WriteError: return "can't write";
     }
     return "?";
 }
@@ -245,8 +249,9 @@ Failure Image::readTree(const std::vector<uint8_t>& db) {
     reached[rootPage] = 1;
     {
         uint8_t icv[20];
-        pageIcv(headerKey_, version_, node(rootPage), icv);
-        if (node(rootPage).parent() != 0xFFFFFFFF || std::memcmp(icv, db.data() + 0x38, 20) != 0) return fail(Failure::Corrupt, "files.db's root page");
+        if (!pageIcv(headerKey_, version_, node(rootPage), icv) || node(rootPage).parent() != 0xFFFFFFFF ||
+            std::memcmp(icv, db.data() + 0x38, 20) != 0)
+            return fail(Failure::Corrupt, "files.db's root page");
     }
     std::vector<Entry> found;
     while (!todo.empty()) {
@@ -260,8 +265,7 @@ Failure Image::readTree(const std::vector<uint8_t>& db) {
                 const uint32_t c = n.index(int(j));
                 uint8_t icv[20];
                 if (c >= pages || reached[c] || node(c).parent() != p) return fail(Failure::Corrupt, "files.db page " + std::to_string(p) + "'s children");
-                pageIcv(headerKey_, version_, node(c), icv);
-                if (std::memcmp(icv, n.hash(int(j)), 20) != 0) return fail(Failure::Corrupt, "files.db page " + std::to_string(c) + " doesn't check");
+                if (!pageIcv(headerKey_, version_, node(c), icv) || std::memcmp(icv, n.hash(int(j)), 20) != 0) return fail(Failure::Corrupt, "files.db page " + std::to_string(c) + " doesn't check");
                 reached[c] = 1;
                 todo.push_back(c);
             }
@@ -401,12 +405,12 @@ Failure Image::decryptAll(const fs::path& dest, const Progress& progress) {
     if (!mounted_) return fail(Failure::IoError, "not mounted");
     std::error_code ec;
     fs::create_directories(dest, ec);
-    if (!fs::is_directory(dest, ec)) return fail(Failure::IoError, "the destination can't be made");
+    if (!fs::is_directory(dest, ec)) return fail(Failure::WriteError, "the destination can't be made");
     for (const Entry& e : entries_) {
         if (!e.directory) continue;
         const fs::path d = dest / pathOf(e.disk);
         fs::create_directories(d, ec);
-        if (!fs::is_directory(d, ec)) return fail(Failure::IoError, e.path + " can't be made");
+        if (!fs::is_directory(d, ec)) return fail(Failure::WriteError, e.path + " can't be made");
     }
     uint64_t done = 0;
     for (const Entry& e : entries_) {
@@ -424,10 +428,12 @@ Failure Image::decryptAll(const fs::path& dest, const Progress& progress) {
 
 // a file's sectors, 50 at a time (a signature page's): each checked as stored, then decrypted
 Failure Image::decryptFile(const Entry& e, const fs::path& to, uint64_t& done, const Progress& progress) {
+    // (the source opened first: one that can't be read truncates nothing; the destination's failures
+    // are WriteError - the dump is fine, the folder it goes to isn't)
     std::ifstream in(root_ / pathOf(e.disk), std::ios::binary);
-    std::ofstream out(to, std::ios::binary | std::ios::trunc);
     if (!in) return fail(Failure::IoError, e.path + " can't be read");
-    if (!out) return fail(Failure::IoError, e.path + " can't be written");
+    std::ofstream out(to, std::ios::binary | std::ios::trunc);
+    if (!out) return fail(Failure::WriteError, e.path + " can't be written");
     uint8_t ik[20], mask[16];
     integrityKey(key_, imageSalt_, e.index, ik);
     if (e.tableVersion >= 2) ivMaskOfSeed(e.seed, mask);
@@ -445,12 +451,12 @@ Failure Image::decryptFile(const Entry& e, const fs::path& to, uint64_t& done, c
             if (std::memcmp(sig, signature(e, s), 20) != 0) return fail(Failure::Damaged, e.path + ": sector " + std::to_string(s) + " doesn't match its signature");
             if (!e.clear) decryptSector(key_, mask, s, buf.data() + off, len);
         }
-        if (!out.write(reinterpret_cast<const char*>(buf.data()), std::streamsize(n))) return fail(Failure::IoError, e.path + " can't be written");
+        if (!out.write(reinterpret_cast<const char*>(buf.data()), std::streamsize(n))) return fail(Failure::WriteError, e.path + " can't be written");
         done += n;
         if (progress) progress(done, total_, e.disk);
     }
     out.close();
-    if (!out) return fail(Failure::IoError, e.path + " can't be written");
+    if (!out) return fail(Failure::WriteError, e.path + " can't be written");
     return Failure::None;
 }
 
