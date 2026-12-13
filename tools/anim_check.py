@@ -27,7 +27,7 @@ def sections(d, base):
             pos += size
 
 
-def parse_tree(d, start):
+def parse_tree(d, start, fixed=False):
     p = start + 16
     _ref, n = struct.unpack_from("<IH", d, p)
     p += 6
@@ -35,7 +35,8 @@ def parse_tree(d, start):
     for _ in range(n):
         parent = struct.unpack_from("<H", d, p)[0]
         p += 2
-        f = struct.unpack_from("<15f", d, p)
+        # the model's reals: f32, or s32 16.16 with the MCM_ header's option byte 1 (model.cpp Reader::real)
+        f = [v / 65536.0 for v in struct.unpack_from("<15i", d, p)] if fixed else struct.unpack_from("<15f", d, p)
         p += 60 + 1 + 28
         X, Y, Z, T, S = (np.array(f[i:i + 3]) for i in range(0, 15, 3))
         parents.append(-1 if parent == 0xFFFF else parent)
@@ -62,7 +63,7 @@ def eval_track(track, t, comps):
     if t <= keys[0][0]:
         return np.array(keys[0][3][:comps])
     for k0, k1 in zip(keys, keys[1:]):
-        if k0[0] <= t <= k1[0]:
+        if k0[0] <= t < k1[0]:  # (half open: at a key's own time, that key - a step track's too)
             mode = k0[1]
             v0, v1 = np.array(k0[3][:comps]), np.array(k1[3][:comps])
             if mode == 3 or k1[0] == k0[0]:
@@ -93,16 +94,29 @@ def worlds(parents, locals_):
 def main():
     d = open(sys.argv[1], "rb").read()
     base = struct.unpack_from("<I", d, 0)[0]
+    fixed = d[base + 8] == 1  # MCM_, u32 version, u8 option: 1 = 16.16 fixed-point reals
     tree = vb = skin = ib = None
+    skin_id, attach_of, figures = None, {}, []
     for sec, s, size in sections(d, base):
+        if sec == 10:  # node deformer: object id -> the node it hangs on (model.cpp readNodeDeformer)
+            n = struct.unpack_from("<H", d, s + 16)[0]
+            for i in range(n):
+                obj, node = struct.unpack_from("<iH", d, s + 22 + 7 * i)
+                attach_of[obj] = node
+        if sec == 11:  # figure: its id, then the bone deformer it skins with (readFigure)
+            n = struct.unpack_from("<H", d, s + 16)[0]
+            figures.append((struct.unpack_from("<i", d, s + 8)[0], struct.unpack_from("<i", d, s + 18 + 4 * n + 12)[0]))
         if sec == 7 and tree is None:
-            tree = parse_tree(d, s)
+            tree = parse_tree(d, s, fixed)
         if sec == 1 and vb is None:
             import mcm
             vbd = mcm.read_vertex_buffer(mcm.Reader(d, s))
             raw = hilzw.decode(d, vbd["data_start"] + 32)[0] if vbd["flags"] == 1 else d[vbd["data_start"] + 32:]
             npos = vbd["attrs"][0]["count"]
-            vb = np.frombuffer(raw, "<f4", npos * 3).reshape(-1, 3).astype(float)
+            if vbd["attrs"][0]["type"] == 1:  # s32 16.16 positions
+                vb = (np.frombuffer(raw, "<i4", npos * 3) / 65536.0).reshape(-1, 3)
+            else:
+                vb = np.frombuffer(raw, "<f4", npos * 3).reshape(-1, 3).astype(float)
         if sec == 2 and ib is None:
             r = s + 16
             comp = d[r]; ptype = d[r + 5]
@@ -110,8 +124,9 @@ def main():
             raw = hilzw.decode(d, r + 21)[0] if comp == 1 else d[r + 21:s + size]
             lens = np.frombuffer(raw, "<i2", nprim)
             idx = np.frombuffer(raw, "<u2", nidx, nprim * 2)
-            ib = (lens, idx)
+            ib = (lens, idx, ptype)
         if sec == 8 and skin is None:
+            skin_id = struct.unpack_from("<i", d, s + 8)[0]
             r = s + 16
             comp = d[r]
             nposs, nb = struct.unpack_from("<HH", d, r + 5)
@@ -121,7 +136,8 @@ def main():
             verts = []
             for _ in range(nposs):
                 k, dup = raw[q], raw[q + 1]
-                w = struct.unpack_from("<%df" % k, raw, q + 2)
+                w = [v / 65536.0 for v in struct.unpack_from("<%di" % k, raw, q + 2)] if fixed else \
+                    struct.unpack_from("<%df" % k, raw, q + 2)
                 b = raw[q + 2 + 4 * k:q + 2 + 5 * k]
                 q += 2 + 5 * k
                 verts.append((dup, w, tuple(b)))
@@ -142,26 +158,35 @@ def main():
     action = next(a for a in actions if len(a["segments"]) == len(parents))
     print(f"nodes={len(parents)} positions={len(vb)} bones={len(skin[0])} action duration={action['duration']}")
 
+    # The skinned figure's attach node (pose.cpp skinMesh: W_anim[node] W_rest[node]^-1 W_rest[attach]):
+    # the bind positions are in its space - placed by its rest transform here, identity without one
+    attach = next((attach_of.get(f) for f, bd in figures if bd == skin_id and f in attach_of), None)
+    rest_local = [local_matrix(*r) for r in rest]
+    rest_world = worlds(parents, rest_local)
+    inv_bind = [np.linalg.inv(w) for w in rest_world]
+    if attach is not None and attach < len(rest_world):
+        vb = (rest_world[attach] @ np.c_[vb, np.ones(len(vb))].T).T[:, :3]
+
     # Triangle edges in position space
     dup = [v[0] for v in skin[1]]
     remap = np.repeat(np.arange(len(vb)), dup)
     edges = set()
     k = 0
     for L in ib[0]:
+        L = abs(int(L))  # (a strip's negative length: its winding flipped)
         s_ = remap[ib[1][k:k + L]]; k += L
-        for a, b in zip(s_[:-1], s_[1:]):
-            if a != b: edges.add((min(a, b), max(a, b)))
-    E = np.array(sorted(edges))
+        # the primitive's triangles (model.cpp: 4 lists, 5 strips), all three edges of each
+        tris = [s_[i:i + 3] for i in (range(0, L - 2, 3) if ib[2] == 4 else range(L - 2))]
+        for t3 in tris:
+            for a, b in ((t3[0], t3[1]), (t3[1], t3[2]), (t3[0], t3[2])):
+                if a != b: edges.add((min(a, b), max(a, b)))
+    E = np.array(sorted(edges), dtype=int).reshape(-1, 2)
     # Only edges whose endpoints follow different bones are sensitive to joint
     # conventions; edges inside one rigid bone keep their length under any rotation.
     dominant = np.array([v[2][int(np.argmax(v[1]))] if v[1] else -1 for v in skin[1]])
     E = E[dominant[E[:, 0]] != dominant[E[:, 1]]]
     bind_len = np.linalg.norm(vb[E[:, 0]] - vb[E[:, 1]], axis=1)
     print(f"cross-bone edges: {len(E)}")
-
-    rest_local = [local_matrix(*r) for r in rest]
-    rest_world = worlds(parents, rest_local)
-    inv_bind = [np.linalg.inv(w) for w in rest_world]
 
     variants = {
         "turns, Rz*Ry*Rx (decoded)": (2 * math.pi, False),
@@ -179,7 +204,7 @@ def main():
                     if tr["type"] == 1: Tn = eval_track(tr, t, 3)
                     elif tr["type"] == 5:
                         a = eval_track(tr, t, 3) * unit
-                        R = euler_xyz(a) if not reverse else euler_xyz(a[::-1]).T
+                        R = euler_xyz(a) if not reverse else euler_xyz(-a).T  # (Rx(x) Ry(y) Rz(z): each angle its own axis)
                     elif tr["type"] == 11: Sn = eval_track(tr, t, 3)
                 m = np.eye(4); m[:3, :3] = R * Sn; m[:3, 3] = Tn
                 loc.append(m)
@@ -195,10 +220,13 @@ def main():
                     node = skin[0][bi]
                     acc += wi * (W[node] @ inv_bind[node] @ p4)
                 pos[vi] = acc[:3] if w else vb[vi]
-            vis = keep[E[:, 0]] & keep[E[:, 1]]
+            vis = keep[E[:, 0]] & keep[E[:, 1]] if len(E) else np.zeros(0, bool)
+            moved = np.median(np.linalg.norm(pos[keep] - vb[keep], axis=1)) if keep.any() else float("nan")
+            if not vis.any():  # no cross-bone edge to measure (or all hidden): not measurable here
+                worst.append((float("nan"), float("nan"), moved))
+                continue
             anim_len = np.linalg.norm(pos[E[vis, 0]] - pos[E[vis, 1]], axis=1)
             ratio = anim_len / np.maximum(bind_len[vis], 1e-6)
-            moved = np.median(np.linalg.norm(pos[keep] - vb[keep], axis=1))
             worst.append((np.mean(np.abs(ratio - 1)), np.percentile(np.abs(ratio - 1), 90), moved))
         print(f"  {name:28} cross-bone stretch mean/p90 (vertex moved median) at 25/50/75%: " +
               "  ".join(f"{m * 100:5.1f}%/{p * 100:5.1f}% ({mv:4.1f})" for m, p, mv in worst))

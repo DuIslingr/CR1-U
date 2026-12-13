@@ -14,12 +14,18 @@ Vec3 vertex(const Collision& col, int i) {
     return {v[0], v[1], v[2]};
 }
 
-// Height of the polygon's plane at (x, z) if (x, z) lies inside its XZ projection.
+// Height of the polygon's plane at (x, z) if (x, z) lies inside its XZ projection (its edges included,
+// as the walker's own floor test counts them: the ray's parity alone leaves out a floor's outer edges).
 bool heightOnPolygon(const Collision& col, const CollisionPolygon& p, float x, float z, float& y) {
     if (std::fabs(p.normal[1]) < 1e-4f) return false;
     bool inside = false;
     for (int i = 0, j = p.count - 1; i < p.count; j = i++) {
         const Vec3 a = vertex(col, p.index[i]), b = vertex(col, p.index[j]);
+        if ((b.x - a.x) * (z - a.z) == (b.z - a.z) * (x - a.x) && x >= std::min(a.x, b.x) && x <= std::max(a.x, b.x) &&
+            z >= std::min(a.z, b.z) && z <= std::max(a.z, b.z)) {
+            inside = true; // on this edge
+            break;
+        }
         if ((a.z > z) != (b.z > z) && x < (b.x - a.x) * (z - a.z) / (b.z - a.z) + a.x) inside = !inside;
     }
     if (!inside) return false;
@@ -170,7 +176,11 @@ bool moveCrosses(const Vec3* v, const Vec3* e, int count, Vec3 n, Vec3 c, Vec3 w
     if (num > 0) return false;
     const float den = w.z * n.z + w.x * n.x;
     if (den > 0 || den > num) return false;
-    const Vec3 x = nearZero(den) ? c : prev + w * (num / den);
+    // (a move along the plane, the centre starting on it: no crossing - the face contact pushes it out. The
+    // original takes the centre as the crossing point there and undoes the whole move, the slide along too,
+    // so a walker on a wall's plane couldn't move along it)
+    if (nearZero(den)) return false;
+    const Vec3 x = prev + w * (num / den);
     return insidePolygon(x, v, e, count, n);
 }
 

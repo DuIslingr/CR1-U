@@ -523,8 +523,10 @@ void BattleRules::enemyChoice(int enemy, bool asPair, Entry& e, const BattleActi
     }
     // the kind (btlai_prc 56170-56192, the class read signed): attacks 8-10 (and -1), genes 11 / 13 / 14, items 12,
     // anything else 7 - btlact_none (the do-nothing actions' class 0)
+    // (a class below -1 - the table's byte read signed - shifts by a negative count: in C++ undefined; ARM's
+    // register shift takes the low byte, 32 or more, and gives 0 - the idle kind, as unsigned(c) < 16 does here)
     const int c = a->cls + 1;
-    e.kind = c < 16 && ((1 << c) & 0xe01) ? kCmdAttack : c < 16 && ((1 << c) & 0xd000) ? kCmdGene
+    e.kind = unsigned(c) < 16u && ((1 << c) & 0xe01) ? kCmdAttack : unsigned(c) < 16u && ((1 << c) & 0xd000) ? kCmdGene
            : c == 13                     ? kCmdItem
                                          : kCmdIdle;
     e.target = aiTarget(*a, enemy);
@@ -905,7 +907,9 @@ bool BattleRules::nextTurn(const BattleActionTable& actions, BattleTurn& out) {
             case 3: h.amount = a->power * 100; break;                                           // 0408: fixed
             case 4: case 6: { // 0409 / 0411: MP lost (power x 10 / power% of it)
                 h.mp = true;
-                h.amount = calc == 4 ? a->power * 10 : a->power * tx.mp / 100;
+                // (64-bit: a save's MP may be up to 9,999,999, power% of it past int's range - bound to the save's limit)
+                h.amount = calc == 4 ? a->power * 10
+                                     : int(std::clamp<int64_t>(int64_t(a->power) * tx.mp / 100, -9999999, 9999999));
                 if (invincible(t)) h.amount = 0; // (FUN_0002a184: Is_invincible)
                 if (h.amount > 0) breakEvent(breakBy, 2, t); // (FUN_0002a184, 23694: MP lost feeds the Break too)
                 tx.mp = std::clamp(tx.mp - h.amount, 0, tx.mpMax);

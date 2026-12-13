@@ -468,12 +468,23 @@ def install(outputs, destination, replace=False):
             for name in outputs:
                 (Path(stage) / name).replace(destination / name)
                 written.append(name)
-        except OSError:
+        except OSError as err:
+            # Put back what was replaced, each file whole or not at all (a copy beside it, then a rename -
+            # copying over it could leave it cut short), and try every one whatever another does
+            failed = []
             for name in written:
-                if name in existing:
-                    shutil.copy2(backup / name, destination / name)
-                else:
-                    (destination / name).unlink()
+                try:
+                    if name in existing:
+                        back = Path(stage) / (name + ".restore")
+                        shutil.copy2(backup / name, back)
+                        back.replace(destination / name)
+                    else:
+                        (destination / name).unlink()
+                except OSError as undo:
+                    failed.append(f"{name} ({undo})")
+            if failed:
+                raise OSError(f"{err}; and could not put back {', '.join(failed)}" +
+                              (f" - the earlier files are in {backup}" if backup else "")) from err
             raise
     return backup
 

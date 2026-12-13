@@ -38,6 +38,7 @@ int main() {
     std::string err;
     check(cr::decodeGxt(gxt(0x87000000, 0, 8, 8, d), img, &err) && img.width == 8 && img.height == 8, "UBC3 decodes");
     auto px = [&](int x, int y) { return &img.rgba[(size_t(y) * img.width + x) * 4]; };
+    check(img.rgba.size() == 256, "UBC3: 8x8 RGBA"); // (the guard below only keeps the reads in range)
     if (img.rgba.size() == 256) {
         check(px(1, 1)[0] == 255 && px(1, 1)[1] == 0 && px(1, 1)[3] == 255, "block (0,0) red, opaque");
         check(px(2, 6)[1] == 255 && px(2, 6)[0] == 0 && px(2, 6)[3] == 128, "block (0,1) green, half alpha (the y bit lowest)");

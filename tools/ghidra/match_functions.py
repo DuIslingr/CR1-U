@@ -88,6 +88,9 @@ def generic(name):
 
 A = load(sys.argv[1])  # named (1.0.1)
 B = load(sys.argv[2])  # stripped (2.2.0)
+for path, funcs in ((sys.argv[1], A), (sys.argv[2], B)):
+    if not funcs:  # (before out.tsv is replaced: nothing to match)
+        sys.exit(f'{path}: no functions (all external or thunks?)')
 a2b, b2a, how = {}, {}, {}
 
 
@@ -146,18 +149,23 @@ def shared_names(f):
 
 
 ext = lambda f: tuple(f['ext'])
+strings_key = lambda f: tuple(sorted(set(f['strings']))) or None
 report = []
 report.append(('name', anchor(shared_names, 'name')))
 check = '--check' in sys.argv
 cross = '--cross' in sys.argv
 held = {}
 if check:
+    # the string anchors too, before the holdout (a stripped build has few shared names); the held pairs
+    # are kept out of the string anchoring below - the other steps have to find them again
+    report.append(('strings (check)', anchor(strings_key, 'strings', 0.3)))
     for i, (b, a) in enumerate(sorted(b2a.items())):
         if i % 2 == 0 and how[b] in ('name', 'strings'):
             held[b] = a
             del a2b[a], b2a[b], how[b]
 report.append(('instructions', anchor(lambda f: f['mn'] if f['ninstr'] >= 12 else None, 'instructions')))
-report.append(('strings', anchor(lambda f: tuple(sorted(set(f['strings']))) or None, 'strings', 0.3)))
+held_ids = {id(B[b]) for b in held} | {id(A[a]) for a in held.values()}
+report.append(('strings', anchor(lambda f: None if id(f) in held_ids else strings_key(f), 'strings', 0.3)))
 report.append(('imports', anchor((lambda f: ext(f) if len(ext(f)) >= 3 else None) if cross else
                                  (lambda f: (ext(f), f['blocks']) if len(ext(f)) >= 2 else None), 'imports', 0.4)))
 report.append(('constants', anchor(lambda f: tuple(sorted(set(f['consts']))) if len(set(f['consts'])) >= 2 else None,
@@ -348,7 +356,7 @@ with open(sys.argv[3], 'w', encoding='utf-8') as out:
         a = b2a[b]
         if generic(A[a]['names'][0]):  # matched (it helped the neighbours) but nameless there too
             continue
-        mangled = next((n for n in A[a]['names'] if n.startswith('__Z')), '')
+        mangled = next((n for n in A[a]['names'] if n.startswith(('_Z', '__Z'))), '')  # (ELF's _Z, Mach-O's __Z)
         out.write(f"{b}\t{a}\t{A[a]['names'][0]}\t{mangled}\t{how[b]}\t{score(a, b):.2f}\n")
 
 print(f'1.0.1: {len(A)} functions; 2.2.0: {len(B)} functions')

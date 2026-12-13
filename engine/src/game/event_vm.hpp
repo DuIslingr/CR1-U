@@ -218,6 +218,10 @@ public:
     // Starts the code at file offset `entry` (an EvrStart table entry); `tag` is what eventNo()
     // reports (no NPC is "self").
     bool startAt(const EventFile& file, uint32_t entry, int tag, GameState& state, int currentArea, int currentMap);
+    // (the runner keeps `file` and `state` by reference until it stops, parked too: a temporary file would
+    // be gone by the next step())
+    bool start(EventFile&&, int, GameState&, int, int) = delete;
+    bool startAt(EventFile&&, uint32_t, int, GameState&, int, int) = delete;
     // Runs one frame: until the script waits or ends. Returns true while it is still running.
     bool step(EventHost* host);
     bool running() const;

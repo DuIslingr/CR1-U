@@ -27,6 +27,11 @@
 !/engine/lang/
 !/engine/third_party/
 /engine/third_party/dlss/
+# (and the Ghidra exporters' output wherever it is written - tools/ghidra/ExportDecomp.java,
+# ExportFeatures.java: decompilations and what is drawn from them)
+decomp.c
+functions.tsv
+features.jsonl
 __pycache__/
 *.pyc
 *.elf
