@@ -90,7 +90,8 @@ private:
 };
 
 // The encounter table of `mapNumber` in the loaded area file (header +0x14: u32 per map of the
-// area -> u16 stage (0xFFFF none), s16 distance, s16 rate, u16, then 12-byte groups up to 128
+// area -> u16 stage (0xFFFF none; the stage is its low byte - _fldencount_encount keeps
+// (char)*entry), s16 distance, s16 rate, u16, then 12-byte groups up to 128
 // ending with a 0xFFFF group). False if the map has none.
 bool encounterTable(const EventFile& events, int mapNumber, EncounterTable& out);
 

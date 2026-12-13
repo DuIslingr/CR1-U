@@ -60,9 +60,9 @@ bool parseCollision(const std::vector<uint8_t>& f, Collision& out, std::string* 
     size_t lists = 0;
     for (int i = 0; i < nNodes; ++i) {
         const size_t n = p + size_t(i) * nodeSize;
-        int sum = 0;
-        for (int k = 0; k < 4; ++k) sum += rd<int16_t>(f, n + 4 + 2 * k);
-        if (sum > 0) lists += size_t(sum);
+        // (each count as the read below takes it, a negative one 0: summed raw, -10 would cancel a
+        // 10 and the size check pass with 10 indices missing)
+        for (int k = 0; k < 4; ++k) lists += size_t(std::max(0, int(rd<int16_t>(f, n + 4 + 2 * k))));
     }
     const size_t end = fixedEnd + lists * 2;
     if (end > f.size() || f.size() - end >= 16) return fail("layout does not match file size");
