@@ -118,7 +118,7 @@ int check(const char* dir) {
 
 struct ModelCheck {
     bool verbose = false;
-    int packages = 0, failed = 0, notModels = 0, meshes = 0, triangles = 0, skinned = 0;
+    int packages = 0, failed = 0, unreadable = 0, notModels = 0, meshes = 0, triangles = 0, skinned = 0;
     int unsupportedPrims = 0, unpairedSkins = 0, vbIbMismatch = 0;
     int texById = 0, texByIndex = 0, texMissing = 0, untextured = 0;
 };
@@ -128,8 +128,8 @@ SDL_EnumerationResult SDLCALL checkModel(void* user, const char* dirname, const 
     const size_t len = std::strlen(fname);
     if (len < 4 || SDL_strcasecmp(fname + len - 4, ".bin") != 0) return SDL_ENUM_CONTINUE;
     std::vector<uint8_t> data;
-    if (!cr::readFile(std::string(dirname) + fname, data)) { // (a failure, not skipped: the scan's result counts it)
-        ++st->failed;
+    if (!cr::readFile(std::string(dirname) + fname, data)) { // (a failure, not skipped: the scan's result counts it -
+        ++st->unreadable;                                    // apart from the packages, whose parsed are packages - failed)
         std::printf("FAIL %s: unreadable\n", fname);
         return SDL_ENUM_CONTINUE;
     }
@@ -485,14 +485,14 @@ int models(const char* dir, bool verbose) {
         std::fprintf(stderr, "cannot list %s: %s\n", dir, SDL_GetError());
         return 1;
     }
-    std::printf("model packages: %d parsed, %d failed (%d other .bin files)\n", st.packages - st.failed,
-                st.failed, st.notModels);
+    std::printf("model packages: %d parsed, %d failed (%d other .bin files, %d unreadable)\n", st.packages - st.failed,
+                st.failed, st.notModels, st.unreadable);
     std::printf("meshes: %d (%d skinned), triangles: %d, unsupported index buffers: %d, unpaired skins: %d, "
                 "packages with vb/ib count mismatch: %d\n",
                 st.meshes, st.skinned, st.triangles, st.unsupportedPrims, st.unpairedSkins, st.vbIbMismatch);
     std::printf("mesh textures: %d by id, %d by package index, %d unresolved, %d untextured\n", st.texById,
                 st.texByIndex, st.texMissing, st.untextured);
-    return st.failed ? 1 : 0;
+    return st.failed || st.unreadable ? 1 : 0;
 }
 
 struct AnimCheck {
@@ -1067,6 +1067,7 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
         for (int c = 0; c < 3; ++c) lo[c] = std::min(lo[c], a0[k + c]), hi[c] = std::max(hi[c], a0[k + c]);
     const float size = std::max({hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-6f});
     const size_t na = a0.size() / 3, nb = b0.size() / 3;
+    if (na == 0) { std::fprintf(stderr, "the original has no vertices to compare with\n"); return 1; } // (a package without meshes loads)
     std::vector<size_t> match(nb);
     double restWorst = 0;
     bool same = na == nb; // (the bridge's own round trip keeps the order: vertex by vertex)
@@ -1077,6 +1078,7 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
         same = std::sqrt(d) < 1e-4 * size;
         restWorst = std::max(restWorst, std::sqrt(d));
     }
+    if (!same) restWorst = 0; // (not in the same order: the nearest partners' distances alone, not the attempt's)
     for (size_t i = 0; i < nb && !same; ++i) {
         double best = 1e30;
         for (size_t j = 0; j < na; ++j) {

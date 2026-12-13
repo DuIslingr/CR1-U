@@ -38,7 +38,8 @@ def parse_action(d, pos):
         raise ValueError(f"action at {pos:#x}: size {size} outside the file")
     unk0, compressed, dsize, duration, b0, b1, nseg = r.take("IBIfBBH")
     if compressed:
-        data, stop = hilzw.decode(d[:end], r.p)  # (the record's bytes only: never the next action's)
+        # (the record's bytes only: never the next action's - a view, not a copy of all before it)
+        data, stop = hilzw.decode(memoryview(d)[:end], r.p)
         if stop > end:
             raise ValueError(f"action at {pos:#x}: compressed data runs past its end")
         s = R(data)
