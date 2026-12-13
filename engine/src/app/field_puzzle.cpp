@@ -405,6 +405,10 @@ bool performWarp(App& app, const cr::WarpRequest& w, int fromEvent) {
             app.entryArea = entryWas;
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "warp to map %d (%s): it didn't load, staying on map %d", w.map,
                          cr::kMapCollisionFile[w.map], fromMap);
+            // (a script that faded out before its Warp ends there: reveal the room kept, from the
+            // mask as it stands, or it stays behind the opaque fade - none started without one)
+            if (const float a = screenFadeAlpha(app); a > 0.001f)
+                app.fadeFrom = a, app.fadeTo = 0, app.fadeFrames = 10, app.fadeT = 0;
             return false;
         }
         // FieldScene::onLoading calls SetMask2(1): retain the outgoing mask's

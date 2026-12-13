@@ -508,8 +508,12 @@ bool openAndroid(App& app, const std::string& path) {
         // Alone (no iOS data) every file comes from it, by its own name, or an iPad-only "_hd"
         // name by the one without (EndBack01, chara3, i001_C00, syuutyuusen, icon); the voice
         // banks streamed from inside the OBB
+        // (the OBB's folder as the prefix: never empty - a bare name's the working folder, and a
+        // Windows path's ends at a backslash - or readFile skips the archive and the start thinks
+        // there's no copy at all)
         const std::string obb = app.android.path();
-        app.dataDir = obb.substr(0, obb.rfind('/') + 1);
+        const size_t slash = obb.find_last_of("/\\");
+        app.dataDir = slash == std::string::npos ? std::string("./") : obb.substr(0, slash + 1);
         cr::setDataOverlay(app.dataDir, [&app](const std::string& name, std::vector<uint8_t>& out) {
             if (app.android.read(name, out)) return true;
             if (name.size() > 7 && name.compare(name.size() - 7, 7, "_hd.mct") == 0)

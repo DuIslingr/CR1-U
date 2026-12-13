@@ -158,14 +158,9 @@ int skeletonNodeOf(const cgltf_node* n, size_t nodes, Mat4* rel = nullptr) {
     return -1;
 }
 
-// A rest pose that can be undone (an effect's node can rest at scale 0) - Mat4::affineInverse's rule
-bool invertible(const Mat4& m) {
-    const float* a = m.m;
-    const float det = a[0] * (a[5] * a[10] - a[9] * a[6]) - a[4] * (a[1] * a[10] - a[9] * a[2]) + a[8] * (a[1] * a[6] - a[5] * a[2]);
-    const float columns = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) * std::sqrt(a[4] * a[4] + a[5] * a[5] + a[6] * a[6]) *
-                          std::sqrt(a[8] * a[8] + a[9] * a[9] + a[10] * a[10]);
-    return std::fabs(det) > 1e-6f * columns;
-}
+// A rest pose that can be undone (an effect's node can rest at scale 0) - Mat4::affineInverse's rule itself
+// (a float-only copy disagreed where float's range can't hold a column's length or the determinant)
+bool invertible(const Mat4& m) { return m.affineInvertible(); }
 
 Mat4 matrixOf(const float m[16]) {
     Mat4 r;
@@ -528,6 +523,13 @@ bool applyGltfReplacement(Model& model, const std::string& path, std::string* er
         const int nodeBone = std::max(0, carrier);
         const std::string meshName = node->name ? node->name : node->mesh->name ? node->mesh->name : "";
         const bool hidden = meshName.find("_hidden") != std::string::npos;
+        // the package's mesh it was exported as (the export's "mesh_<n>"; an editor's ".001" after it
+        // too), -1 for one of the editor's own
+        int exportedAs = -1;
+        if (meshName.compare(0, 5, "mesh_") == 0 && meshName.size() > 5 && meshName[5] >= '0' && meshName[5] <= '9') {
+            const long k = std::strtol(meshName.c_str() + 5, nullptr, 10);
+            if (k >= 0 && size_t(k) < model.meshes.size()) exportedAs = int(k);
+        }
         // a skin's joints: their matrices (world x inverse bind) and skeleton nodes
         std::vector<Mat4> jointMatrix;
         std::vector<int> jointNode;
@@ -682,11 +684,16 @@ bool applyGltfReplacement(Model& model, const std::string& path, std::string* er
             }
             m.appearance = appearance;
             // COLOR_0 drawn as the colour array (Renderer::upload): the export writes one for every mesh, white
-            // where the package's mesh has none, so a white one is an array only where that mesh had one
+            // where the package's mesh has none, so a white one is an array only where that mesh had one (the
+            // mesh it was exported as when it names one with this appearance - two sharing an appearance can
+            // differ - else any of that appearance's)
             if (colour) {
                 for (size_t k = 0; k < m.colors.size() && !m.hasColors; ++k) m.hasColors = m.colors[k] != 255;
-                for (const Mesh& om : model.meshes)
-                    if (om.appearance == appearance && om.hasColors) m.hasColors = true;
+                if (!m.hasColors && exportedAs >= 0 && model.meshes[size_t(exportedAs)].appearance == appearance)
+                    m.hasColors = model.meshes[size_t(exportedAs)].hasColors;
+                else if (!m.hasColors)
+                    for (const Mesh& om : model.meshes)
+                        if (om.appearance == appearance && om.hasColors) m.hasColors = true;
             }
             m.texture = textureFor(prim.material, appearance);
             for (const Mesh& om : model.meshes)

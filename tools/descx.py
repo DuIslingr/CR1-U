@@ -139,9 +139,8 @@ def main():
             elif base == "mvn" and len(a) == 2 and a[1].startswith("#"):
                 regs[a[0]] = ("const", (~parse_imm(a[1])) & 0xffffffff)
             elif base == "movt":
-                v = regs.get(a[0])
-                regs[a[0]] = ("const", ((v[1] if v and v[0] == "const" else 0) & 0xffff) |
-                              (parse_imm(a[1]) << 16))
+                v = regs.get(a[0])  # (it keeps the low half: unknown there, unknown after - not 0 low bits)
+                regs[a[0]] = ("const", (v[1] & 0xffff) | (parse_imm(a[1]) << 16)) if v and v[0] == "const" else None
             elif base == "add" and len(a) == 3 and a[2].startswith("#"):
                 regs[a[0]] = add(val(a[1]), parse_imm(a[2]))
             elif base == "sub" and len(a) == 3 and a[2].startswith("#"):
