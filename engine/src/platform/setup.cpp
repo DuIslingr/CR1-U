@@ -1137,6 +1137,8 @@ bool readCarried(const std::string& done, std::vector<std::string>& out) {
     out.clear();
     const std::string list = carriedList(done);
     if (!present(list)) return true;
+    std::error_code ec; // (only a plain file is a list: a folder in its place reads as empty on macOS's libc++, not as an error)
+    if (!std::filesystem::is_regular_file(fsPath(list), ec)) return false;
     std::ifstream f(fsPath(list), std::ios::binary);
     if (!f.is_open()) return false;
     const std::vector<std::string> all = otherTrilogyEntries("");
