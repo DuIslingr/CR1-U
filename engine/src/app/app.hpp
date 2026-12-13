@@ -7,6 +7,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bitset>
 #include <functional>
@@ -2177,7 +2178,7 @@ void battleOpenTargets(App& app, int action);
 // explore.cpp
 int runSelfTest(App& app);
 void startNewGame(App& app);
-void bootTitle(App& app);
+bool bootTitle(App& app); // false: the title's event data didn't load or its script didn't start
 int runExplore(App& app, int maxActions);
 int runExportModels(App& app, const char* dirArg);
 int runExportTextures(App& app, const char* dirArg);
