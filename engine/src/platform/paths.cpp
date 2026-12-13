@@ -1,4 +1,5 @@
 #include "platform/paths.hpp"
+#include "platform/atomic_file.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -191,22 +192,22 @@ bool isFile(const std::string& p) {
 // not copied yet: the next start goes on with those alone - rather than take the settings.ini or save it did copy
 // for its own -, each still only where the portable folder lacks it. Not the others: one copied and removed since
 // (a save takes cont.dat away) isn't copied back; and Reset Data ends the copy (scene_fx) - the saves it removed
-// stay removed. False: that record couldn't be written (or, the copy done, removed) - nothing copied without it, and the
+// stay removed. False: that record couldn't be written or read (or, the copy done, removed) - nothing copied without it, and the
 // caller keeps to the per-user folder this start, as a copy no next start could finish or tell apart from the player's own
 bool copyEarlierSaves(const std::string& to) {
     const std::string pending = to + ".copying-earlier";
     std::vector<std::string> names;
     int count = 0;
     if (isFile(pending)) {
-        if (char* text = static_cast<char*>(SDL_LoadFile(pending.c_str(), nullptr))) {
-            for (const char *at = text, *e; *at; at = *e ? e + 1 : e) {
-                e = std::strchr(at, '\n');
-                if (!e) e = at + std::strlen(at);
-                const std::string n(at, e);
-                if (!n.empty() && n != ".." && n.find_first_of("/\\:") == std::string::npos) names.push_back(n); // (a name in the folder alone)
-            }
-            SDL_free(text);
+        char* text = static_cast<char*>(SDL_LoadFile(pending.c_str(), nullptr));
+        if (!text) return false; // (the record there but unreadable: kept, for a start that can read it - not taken for none left)
+        for (const char *at = text, *e; *at; at = *e ? e + 1 : e) {
+            e = std::strchr(at, '\n');
+            if (!e) e = at + std::strlen(at);
+            const std::string n(at, e);
+            if (!n.empty() && n != ".." && n.find_first_of("/\\:") == std::string::npos) names.push_back(n); // (a name in the folder alone)
         }
+        SDL_free(text);
     } else {
         if (isFile(to + "settings.ini")) return true;
         char** dats = SDL_GlobDirectory(to.c_str(), "*.dat", 0, &count);
@@ -224,13 +225,11 @@ bool copyEarlierSaves(const std::string& to) {
     std::string todo; // (what is left to copy: in the earlier install, not in the portable folder)
     for (const std::string& n : names)
         if (isFile(from + n) && !isFile(to + n)) todo += n + "\n";
-    // (named before a file is copied: a stop meanwhile goes on with them, each one copied by then there already)
+    // (named before a file is copied: a stop meanwhile goes on with them, each one copied by then there already. The
+    // record replaced whole - a stop while it is written leaves the one before, not an empty one read as none left)
     auto mark = [&](const std::string& list) {
         if (list.empty()) return SDL_RemovePath(pending.c_str()) || !isFile(pending);
-        SDL_IOStream* f = SDL_IOFromFile(pending.c_str(), "wb");
-        if (!f) return false;
-        bool ok = SDL_WriteIO(f, list.data(), list.size()) == list.size();
-        return SDL_CloseIO(f) && ok;
+        return crstorage::replaceFile(pending, list);
     };
     if (!mark(todo)) return false;
     int copied = 0;

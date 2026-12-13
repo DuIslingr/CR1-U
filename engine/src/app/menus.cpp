@@ -213,11 +213,12 @@ bool saveGame(App& app, bool perfect) {
     s.game.vars[9] = 0; // (71848: the saved copy's var 9, +0x30b28, written 0)
     if (!cr::writeSave(dataPath(app), s)) return false;
     // (_removeContData: a save ends the resume point.) One that can't be removed is emptied - an empty file reads
-    // as none -, else the save isn't reported done: the older resume point would be offered over it
+    // as none -; one that can't be emptied either is older than this save, and none older is offered (readResume):
+    // the save is done all the same
     const std::string resume = savePath(app, "resume.dat");
-    if (SDL_RemovePath(resume.c_str()) || crstorage::replaceFile(resume, std::string())) return true;
-    SDL_Log("save: %s can't be removed (%s)", resume.c_str(), SDL_GetError());
-    return false;
+    if (!SDL_RemovePath(resume.c_str()) && !crstorage::replaceFile(resume, std::string()))
+        SDL_Log("save: %s can't be removed (%s); older than the save, it isn't offered", resume.c_str(), SDL_GetError());
+    return true;
 }
 
 int currentPair(const App& app) { return app.playerChar / 2 + 1; }
@@ -4420,11 +4421,21 @@ void openResumePrompt(App& app) { // TitlePrc 0x13
     app.resumeMark = 0;
 }
 
+// The resume point to take up: resume.dat - an earlier release's (one pair's) folded into the one save as its
+// newest -, unless it is older than data.dat. A save ends the resume point (_removeContData): one the save couldn't
+// remove (saveGame) or one a failed import left is out by its date. (A Vita import's is stamped with its saves, as new)
+static bool readResume(const App& app, cr::SaveData& r) {
+    if (!cr::readSave(savePath(app, "resume.dat"), r)) return false;
+    cr::SaveData d;
+    if (!readData(app, d)) return true;
+    if (r.savedAt < d.savedAt) return false;
+    if (!r.wholeGame) cr::foldPairSave(d, r, &app.itemTable), r = d;
+    return true;
+}
+
 void offerResume(App& app) {
     if (app.resumePrompt || app.resumeNotice || !app.persist) return;
-    if (!cr::readSave(savePath(app, "resume.dat"), app.resumeData)) return;
-    cr::SaveData d; // (an earlier release's: one pair's, folded into the one save as its newest)
-    if (!app.resumeData.wholeGame && readData(app, d)) cr::foldPairSave(d, app.resumeData, &app.itemTable), app.resumeData = d;
+    if (!readResume(app, app.resumeData)) return;
     // (0xf, 73126-73135: ChkFlag(0x44) on the working block - cont.dat's here, Uty_LoadData's - and DAT_000d3370)
     if (!titleFlags(app).flag(0x44) && !app.interruptShown) {
         app.game.setFlag(0x44, true);
@@ -4618,12 +4629,8 @@ cr::GameState allPairsFlags(const App& app) {
 cr::GameState titleFlags(const App& app) {
     cr::GameState g;
     cr::SaveData d, r;
-    const bool haveData = readData(app, d);
-    if (cr::readSave(savePath(app, "resume.dat"), r)) {
-        if (!r.wholeGame && haveData) cr::foldPairSave(d, r, &app.itemTable), r = d;
-        orFlags(g, r.game);
-    } else if (haveData)
-        orFlags(g, d.game);
+    if (readResume(app, r)) orFlags(g, r.game);
+    else if (readData(app, d)) orFlags(g, d.game);
     for (int f : app.seenFlags) g.setFlag(f, true);
     return g;
 }

@@ -423,6 +423,11 @@ bool performWarp(App& app, const cr::WarpRequest& w, int fromEvent) {
         // __EvtWarp never sets (0x22 / 1 / 4) - the lost battle's return does (prc: | 0xd)
         if (fromEvent >= 0 && app.pendingEntry == App::Entry::Room) app.pendingEntry = App::Entry::None;
     }
+    // (the field loaded, his model there, but no start of the field's own found for him - no entrance in the area's
+    // table, the camera's line off the floor -: the warp's point is his, as below. Not a warp that is false yet has
+    // arrived - the room in play kept is what false says. No leader at all - the viewer's, a model unreadable - is false)
+    if (reload && !app.havePlayer && app.showPlayer && !app.player.meshes.empty() && !app.collisionData.polygons.empty())
+        app.havePlayer = true;
     if (!app.havePlayer) return false;
     cr::Vec3 p{w.pos[0], w.pos[1], w.pos[2]};
     float y;
@@ -958,6 +963,12 @@ void placePlayer(App& app) {
         app.playerLoadedByReadMdl = app.playerByReadMdl;
     }
     if (app.player.meshes.empty()) return;
+    // (his state for a field first: a warp puts him at its own point where none below is found - performWarp)
+    app.walker.radius = app.haveStageCam && app.stageCam.hitRadius > 0 ? float(app.stageCam.hitRadius) : 5.0f;
+    app.walker.gait = cr::Gait::Stand;
+    app.player.action = app.player.actions.empty() ? -1 : 0;
+    app.player.time = 0;
+    app.walkClock = 0;
     const cr::Collision& col = app.collisionData;
     cr::Vec3 eye, tgt;
     if (app.haveStageCam) {
@@ -991,11 +1002,6 @@ void placePlayer(App& app) {
         if (!cr::spawnPoint(col, eye, tgt, vp, app.walker.pos)) return;
         app.walker.heading = std::atan2(eye.x - tgt.x, eye.z - tgt.z); // face the camera
     }
-    app.walker.radius = app.haveStageCam && app.stageCam.hitRadius > 0 ? float(app.stageCam.hitRadius) : 5.0f;
-    app.walker.gait = cr::Gait::Stand;
-    app.player.action = app.player.actions.empty() ? -1 : 0;
-    app.player.time = 0;
-    app.walkClock = 0;
     app.havePlayer = true;
 }
 
@@ -1589,11 +1595,13 @@ bool ViewerHost::windowClosed() { return app.msgWin.state == 0 || app.msgWin.sta
 void ViewerHost::toggleFieldHidden() { app.fieldHidden = !app.fieldHidden; }
 // Uty_LoadData (21336-21355: cont.dat, else data.dat, into the working block): the boot script then shows title2_hd
 // once flags 45..48 - each pair's bonus fight won - are all set (0x2e2f). The port takes those four alone: the
-// title's menus read the saves themselves, and a new game builds on data.dat or a fresh state
+// title's menus read the saves themselves, and a new game builds on data.dat or a fresh state. (With a save there,
+// its flags as the title's own are read: no resume point older than data.dat - one a save couldn't remove)
 void ViewerHost::loadData() {
     cr::SaveData d;
-    if (cr::readSave(savePath(app, "resume.dat"), d) || readData(app, d))
-        for (int f = 45; f <= 48; ++f) app.game.setFlag(f, d.game.flag(f));
+    if (!readData(app, d) && !cr::readSave(savePath(app, "resume.dat"), d)) return;
+    const cr::GameState t = titleFlags(app);
+    for (int f = 45; f <= 48; ++f) app.game.setFlag(f, t.flag(f));
 }
 bool ViewerHost::logoSeen() { return app.logoSeen; }       // Uty_ChkLogo_flg with var 0 = 0: read alone (gac + 0x1f85e6)
 void ViewerHost::setLogoSeen() { app.logoSeen = true; }    // ... with var 0 set: set alone
@@ -3971,7 +3979,7 @@ void shownScroll(const App& app, float& x, float& y) {
 void updatePlayer(App& app, float dt, float camYaw) {
     if (!app.havePlayer) {
         // (no leader - the viewer's P -: no frame of the events below, yet Options' Return to Title counts in them; its
-        // count alone, else Options stayed up, busy, for good)
+        // count alone, else Options stayed up, busy, for good - drawFrame calls this on a field with a camera or none)
         if (app.titleReturnIn > 0)
             for (app.walkClock += dt; app.titleReturnIn > 0 && app.walkClock >= 1.0f / kFramesPerSecond; app.walkClock -= 1.0f / kFramesPerSecond)
                 stepTitleReturn(app);
