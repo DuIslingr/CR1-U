@@ -8162,11 +8162,14 @@ int runSelfTest(App& app) {
         const cr::EventFile keepEvents = app.events;
         const cr::GameState keepGame = app.game;
         ViewerHost host(app);
+        // (the three checks at fixed offsets are 2.2.0's event files' - j001_d05.evt of 624882 bytes and its
+        // fellows -: another release's files, the iPad 1.0.1's, hold other code there, so they're left out for it)
+        const bool v220 = app.events.load(app.dataDir, 6) && app.events.bytes().size() == 624882;
         // j001_d05 (area 6) 0xab44: Screen(58) 0, 0, 0 -> 68 over 20 / Wait 0xFFFC - the back mask, the
         // front fade untouched, the script waiting until the back fade is over
         int backWait = -1;
         bool backSet = false;
-        if (app.events.load(app.dataDir, 6)) {
+        if (v220 && app.events.load(app.dataDir, 6)) {
             app.backFade = App::BackFade();
             const int frontFrames = app.fadeFrames, frontT = app.fadeT;
             const float frontTo = app.fadeTo;
@@ -8183,11 +8186,11 @@ int runSelfTest(App& app) {
             }
             app.backFade = App::BackFade();
         }
-        check(backSet, "op 58 sets the back mask (68 over 20 frames), not the front fade");
-        check(backWait == 20, "Wait 0xFFFC holds until the back fade is over");
+        check(!v220 || backSet, "op 58 sets the back mask (68 over 20 frames), not the front fade");
+        check(!v220 || backWait == 20, "Wait 0xFFFC holds until the back fade is over");
         // j001_d01 (area 2) 0x1d76, the chest's end: AddItem var 9 (a stack stops at 99) and Uty_GetItem
         int stack99 = -1, stack6 = -1;
-        if (app.events.load(app.dataDir, 2)) {
+        if (v220 && app.events.load(app.dataDir, 2)) {
             for (const int had : {99, 5}) {
                 cr::GameState gs = keepGame;
                 gs.vars[9] = 21, gs.items[21] = had;
@@ -8197,13 +8200,13 @@ int runSelfTest(App& app) {
                 (had == 99 ? stack99 : stack6) = gs.items[21];
             }
         }
-        check(stack99 == 99 && stack6 == 6, "_add_item: a stack stops at 99");
+        check(!v220 || (stack99 == 99 && stack6 == 6), "_add_item: a stack stops at 99");
         // j001_p01 (area 1) 0x1cfb: flag 10, Uty_GetItem - var 9 Oz into the purse (9,999,999 at most),
         // SE 0xf, the Oz's icon 0x3f and "You got 2000/OZ!" (6 / 0x55) in the band (reference 01 1040 s)
         int ozAfter = -1, ozCapped = -1;
         bool ozBand = false;
         std::string ozText;
-        if (app.events.load(app.dataDir, 1)) {
+        if (v220 && app.events.load(app.dataDir, 1)) {
             for (const int purse : {100, 9999000}) {
                 app.game = keepGame;
                 app.game.vars[9] = 2000, app.game.oz = purse;
@@ -8220,8 +8223,8 @@ int runSelfTest(App& app) {
                 app.itemWindowOpen = false;
             }
         }
-        check(ozAfter == 2100 && ozCapped == 9999999, "Uty_GetItem with flag 10: var 9 Oz into the purse, capped");
-        check(ozBand && ozText.find("2000") != std::string::npos, "the Oz band: SE 0xf, icon 0x3f, 6 / 0x55 with the amount");
+        check(!v220 || (ozAfter == 2100 && ozCapped == 9999999), "Uty_GetItem with flag 10: var 9 Oz into the purse, capped");
+        check(!v220 || (ozBand && ozText.find("2000") != std::string::npos), "the Oz band: SE 0xf, icon 0x3f, 6 / 0x55 with the amount");
         // FrmAdjc's dir: j003_d01's 211 moves npc 401 to frame 230 with dir 90 - the angle set as the
         // move starts (no turn over it); dir 2000's way as _NpcSetDirConv computes it
         struct Mover : cr::EventHost {
@@ -8288,8 +8291,8 @@ int runSelfTest(App& app) {
         app.battle.requested = false;
         app.bgmNo = keepBgm;
         playBgm(app, 1u << 29);
-        std::printf("scripts 2.2.0: back mask %s (Wait 0xFFFC %d frames), stacks %d / %d, Oz %d / %d \"%s\", FrmAdjc facing %d at %.0f; "
-                    "%d problems\n", backSet ? "yes" : "NO", backWait, stack99, stack6, ozAfter, ozCapped, ozText.c_str(),
+        std::printf("scripts 2.2.0%s: back mask %s (Wait 0xFFFC %d frames), stacks %d / %d, Oz %d / %d \"%s\", FrmAdjc facing %d at %.0f; "
+                    "%d problems\n", v220 ? "" : " (not 2.2.0's event files: the fixed-offset checks left out)", backSet ? "yes" : "NO", backWait, stack99, stack6, ozAfter, ozCapped, ozText.c_str(),
                     mover.facing, mover.yaw, problems);
         mapErrors += problems;
     }
