@@ -68,8 +68,12 @@ struct EventRunner::Vm {
 
     // GetEval: prefix expression tree (operator table at 0xd3a20)
     int32_t eval(int depth = 0) {
+        // (the first error ends the whole tree: past the end u8() gives 0, an == whose two operands would
+        // read past the end again, down to the depth limit - 2^64 calls)
+        if (!error.empty()) return 0;
         if (depth > 64) { error = "expression too deep"; return 0; }
         const uint8_t op = u8();
+        if (!error.empty()) return 0;
         auto sub = [&] { return eval(depth + 1); };
         switch (op) {
         case 0: { int32_t a = sub(), b = sub(); return a == b; }
@@ -83,11 +87,13 @@ struct EventRunner::Vm {
         case 7: { int32_t a = sub(), b = sub(); return a || b; }
         case 8: { int32_t a = sub(), b = sub(); return a ^ b; }
         case 9: return !sub();
-        case 10: { int32_t a = sub(), b = sub(); return a + b; }
-        case 11: { int32_t a = sub(), b = sub(); return b - a; }
-        case 12: { int32_t a = sub(), b = sub(); return a * b; }
-        case 13: { int32_t a = sub(), b = sub(); return a ? b / a : 0; }
-        case 14: { int32_t a = sub(), b = sub(); return a ? b % a : 0; }
+        // (+ - * wrap at 32 bits as ARM's do - signed overflow is undefined in C++ -; INT32_MIN / -1 is too, and
+        // traps on x86: -1 negates (wrapping), its remainder is 0)
+        case 10: { int32_t a = sub(), b = sub(); return int32_t(uint32_t(a) + uint32_t(b)); }
+        case 11: { int32_t a = sub(), b = sub(); return int32_t(uint32_t(b) - uint32_t(a)); }
+        case 12: { int32_t a = sub(), b = sub(); return int32_t(uint32_t(a) * uint32_t(b)); }
+        case 13: { int32_t a = sub(), b = sub(); return a == -1 ? int32_t(0u - uint32_t(b)) : a ? b / a : 0; }
+        case 14: { int32_t a = sub(), b = sub(); return a == -1 ? 0 : a ? b % a : 0; }
         case 16: return int32_t(u32());
         case 17: return result;
         case 18: { int32_t n = sub(); return n > 0 ? int32_t(eventNo * 7 % n) : 0; } // rand: deterministic here
@@ -453,7 +459,9 @@ bool EventRunner::step(EventHost* host) {
         }
         case 18: { const int32_t v = vm.eval(); if (vm.sp < 34) vm.args[vm.sp++] = v; break; } // Push (SetSP)
         case 19: // PushBP
-            if (vm.bpIndex + 1 < 34) vm.bp[vm.bpIndex + 1] = vm.sp;
+            // (a 35th frame: the Gosub would move bpIndex past bp[], PopBP read outside it - the script stops)
+            if (vm.bpIndex + 1 >= 34) { vm.error = "frame stack full"; break; }
+            vm.bp[vm.bpIndex + 1] = vm.sp;
             vm.pendingFrame = true;
             break;
         case 20: // PopBP
@@ -463,6 +471,7 @@ bool EventRunner::step(EventHost* host) {
         case 17: case 59: { // Warp / Warp2
             uint16_t w[6];
             for (auto& x : w) x = vm.u16();
+            if (!vm.error.empty()) break; // (cut short: map 0 / area 0 read past the end is no destination)
             if (w[0] == 0xFC19) break; // -999: area 0 reloaded from its boot script (17394-17404) - its one use, j001_d01 0x5d18, sits behind flag 4007, which nothing sets (a trial build's end): not handled
             WarpRequest& r = res.warp;
             if (w[0] == 0xFFFD) {

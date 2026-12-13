@@ -51,6 +51,7 @@ add_library(crcore STATIC
     src/assets/collision.cpp
     src/assets/event.cpp
     src/game/stage_tables.cpp
+    src/game/stage_tables_kept.cpp
     src/game/field_walker.cpp
     src/game/event_vm.cpp
     src/game/treasure.cpp
@@ -255,7 +256,11 @@ endif()
 if(NOT Vulkan_FOUND AND MINGW AND CMAKE_CROSSCOMPILING)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/mingw-vulkan.cmake) # (llvm-mingw: no Vulkan SDK)
 endif()
-find_program(GLSLC glslc HINTS ${Vulkan_GLSLC_EXECUTABLE})
+if(Vulkan_GLSLC_EXECUTABLE)
+    set(GLSLC ${Vulkan_GLSLC_EXECUTABLE}) # (FindVulkan's: a full path - HINTS take folders)
+else()
+    find_program(GLSLC glslc)
+endif()
 set(CR_VULKAN OFF)
 if(Vulkan_FOUND AND GLSLC AND NOT ANDROID) # (Android: GLES 3; iOS: MoltenVK, GLES 3 the fallback)
     set(CR_VULKAN ON)

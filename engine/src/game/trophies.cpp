@@ -4,6 +4,7 @@
 #include "core/file.hpp"
 #include "stb/stb_image.h"
 
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 
@@ -109,7 +110,11 @@ bool readPack(const std::string& path, std::array<Info, kCount>& out) {
         if (name == "TROP.SFM") { // the names (the system's language's TROP_nn.SFM would follow; this pack has Japanese only)
             const std::string xml(reinterpret_cast<const char*>(body), size_t(len));
             for (size_t at = 0; (at = xml.find("<trophy id=\"", at)) != std::string::npos;) {
-                const int id = std::atoi(xml.c_str() + at + 12);
+                // (a number, all of it up to the quote: atoi gives 0 - trophy 0's entry - for anything else)
+                const size_t q = xml.find('"', at + 12);
+                bool digits = q != std::string::npos && q > at + 12;
+                for (size_t k = at + 12; digits && k < q; ++k) digits = std::isdigit(static_cast<unsigned char>(xml[k])) != 0;
+                const int id = digits && q - (at + 12) <= 3 ? std::atoi(xml.c_str() + at + 12) : -1;
                 size_t end = xml.find("</trophy>", at);
                 if (end == std::string::npos) end = xml.size();
                 if (id >= 0 && id < kCount) {
@@ -125,7 +130,9 @@ bool readPack(const std::string& path, std::array<Info, kCount>& out) {
                 }
                 at = end;
             }
-        } else if (name.size() == 11 && name.compare(0, 4, "TROP") == 0 && name.compare(7, 4, ".PNG") == 0) {
+        } else if (name.size() == 11 && name.compare(0, 4, "TROP") == 0 && name.compare(7, 4, ".PNG") == 0 &&
+                   std::isdigit(static_cast<unsigned char>(name[4])) && std::isdigit(static_cast<unsigned char>(name[5])) &&
+                   std::isdigit(static_cast<unsigned char>(name[6]))) { // TROPnnn.PNG (else atoi's 0: trophy 0's icon)
             const int id = std::atoi(name.c_str() + 4);
             if (id >= 0 && id < kCount) out[size_t(id)].icon.assign(body, body + len);
         }
