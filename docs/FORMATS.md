@@ -1571,9 +1571,9 @@ damage, (the attackers' luck + 20 − the targets' + power) < −100 / −49 / 0
 Human Genes' actions are special in `btlcalc_0404`: Risk Breaker (203) deals 200% (125% when the
 user's side doesn't hold the Break), the users first losing a quarter of their HP (Break event 2,
 endure, `chk_dead`); Trompe-L'œil (201), when it does damage, rolls 1 in 8 - holding the Break,
-the first time in the battle (+0xaa) it comes up it cancels the targets' commands this round (que
-+0x399, entry 3 for each) unless the target's row +0x32 is set; not holding it, the first time
-(+0xa9) it's Break event 0x20.
+the first time in the action (its queue entry's +0xbe, set again for each action) it comes up it cancels
+the targets' commands this round (+0x3c1, message 6 / 3 for each) unless the target's row +0x32 is set; not
+holding it, the first time in the action (+0xbd) it's Break event 0x20.
 
 Cameras (`btlcamera_prc`): a camera either stands, moves from its first eye / target to the
 second (+14..+24) over +30 frames, or turns +28 degrees about its target over them; raw[6] rolls

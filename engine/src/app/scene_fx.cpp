@@ -812,7 +812,12 @@ void saveImportAnswer(App& app, bool yes) {
     if (installing && app.saveImport.succeeded) { // (the per-pair files it wrote: the one data.dat made from them)
         std::vector<std::string> names;
         for (const auto& f : app.saveImport.plan.files) names.push_back(f.first);
-        foldVitaImport(app, names);
+        // (the per-pair files are in place, but the save the game loads is data.dat: without it made anew from them the
+        // import isn't in play - said so, and the title not restarted as if it were)
+        if (!foldVitaImport(app, names)) {
+            app.saveImport.succeeded = false;
+            app.saveImport.message = uitext::tr("The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again.");
+        }
     }
     if (finished) {
         app.optionsOpen = false;

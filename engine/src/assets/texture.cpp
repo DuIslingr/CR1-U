@@ -105,7 +105,7 @@ void pvrtcColours(uint32_t c, uint8_t* a, uint8_t* b) {
         a[0] = expand((c >> 8) & 15, 4);
         a[1] = expand((c >> 4) & 15, 4);
         a[2] = expand((c >> 1) & 7, 3);
-        a[3] = expand((c >> 12) & 7, 3);
+        a[3] = expand(((c >> 12) & 7) << 1, 4); // (3 bits as the top of 4, as PowerVR's decoder: 14 -> 238 at most)
     }
     if (c & 0x80000000u) { // colour B opaque: RGB 555
         b[0] = expand((c >> 26) & 31, 5);
@@ -116,7 +116,7 @@ void pvrtcColours(uint32_t c, uint8_t* a, uint8_t* b) {
         b[0] = expand((c >> 24) & 15, 4);
         b[1] = expand((c >> 20) & 15, 4);
         b[2] = expand((c >> 16) & 15, 4);
-        b[3] = expand((c >> 28) & 7, 3);
+        b[3] = expand(((c >> 28) & 7) << 1, 4);
     }
 }
 
