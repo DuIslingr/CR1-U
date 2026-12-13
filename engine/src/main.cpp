@@ -963,8 +963,11 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         // / android/ beside the build: a folder with its main.*.obb and its APK, or the OBB)
         if (!app->vitaOnly) {
             std::vector<std::string> tries = {dataArg};
+            std::string androidArg; // (the last --android given, as the reader below takes it: the two agree on one)
+            bool androidArgGiven = false;
             for (int i = 1; i + 1 < argc; ++i)
-                if (SDL_strcmp(argv[i], "--android") == 0) tries.push_back(argv[i + 1]);
+                if (SDL_strcmp(argv[i], "--android") == 0) androidArg = argv[i + 1], androidArgGiven = true;
+            if (androidArgGiven) tries.push_back(androidArg);
             if (const char* env = SDL_getenv("CR_ANDROID")) tries.push_back(env);
             tries.push_back(storedSetting("android="));
             tries.push_back(found("android", androidThere));
