@@ -355,13 +355,17 @@ void followPlayerScroll(App& app, float dt) {
     if (app.puzzle.stage >= 0 && app.puzzle.scroll.state == 1) return; // (ScrollCamera's: FieldCamera + 0 cleared, the view held where it was taken)
     app.scroll.scripted = false;
     const cr::Vec3 head = shownWalker(app).pos + cr::Vec3{0, 7.0f + float(app.stageCam.lookHeight), 0};
-    float vx, vy;
+    float vx = 0, vy = 0;
     const float rate = dt <= 0 || !app.scroll.followed ? 1.0f : 1.0f - std::pow(0.7f, dt * float(kFramesPerSecond));
-    if (fieldViewPoint(app, head, vx, vy)) scrollFieldTo(app, vx, vy, rate), app.scroll.followed = true;
-    if (SDL_getenv("CR_SCROLL_DEBUG"))
-        std::printf("scroll: head view (%.0f, %.0f) of %.0f x %.0f, rect %d %d %d %d -> offset (%.0f, %.0f)\n", vx, vy,
-                    fieldViewW(app), fieldViewH(app), app.stageCam.rect[0], app.stageCam.rect[1], app.stageCam.rect[2],
-                    app.stageCam.rect[3], app.scroll.offX, app.scroll.offY);
+    const bool seen = fieldViewPoint(app, head, vx, vy); // (false: the head on or behind the camera - vx / vy unset)
+    if (seen) scrollFieldTo(app, vx, vy, rate), app.scroll.followed = true;
+    if (SDL_getenv("CR_SCROLL_DEBUG")) {
+        if (!seen) std::printf("scroll: head not projected (on or behind the camera), offset kept (%.0f, %.0f)\n", app.scroll.offX, app.scroll.offY);
+        else
+            std::printf("scroll: head view (%.0f, %.0f) of %.0f x %.0f, rect %d %d %d %d -> offset (%.0f, %.0f)\n", vx, vy,
+                        fieldViewW(app), fieldViewH(app), app.stageCam.rect[0], app.stageCam.rect[1], app.stageCam.rect[2],
+                        app.stageCam.rect[3], app.scroll.offX, app.scroll.offY);
+    }
 }
 
 // ScrollAutoCtl, once a 20 Hz step with the camera free: the slide
@@ -612,12 +616,13 @@ void applyVideo(App& app) {
 #else
     constexpr bool kPhone = false;
 #endif
+    bool sized = false; // (a window's size asked for: a phone's, and a failed ask, have none to wait for)
     if (v.display == 0 && !kPhone) {
         SDL_SetWindowFullscreen(app.window, false);
         // The size in pixels: the window's in points, so divide by the display's density
         const float density = std::max(SDL_GetWindowPixelDensity(app.window), 0.25f);
-        if (!SDL_SetWindowSize(app.window, int(v.width / density + 0.5f), int(v.height / density + 0.5f)))
-            SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "window size %dx%d: %s", v.width, v.height, SDL_GetError());
+        sized = SDL_SetWindowSize(app.window, int(v.width / density + 0.5f), int(v.height / density + 0.5f));
+        if (!sized) SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "window size %dx%d: %s", v.width, v.height, SDL_GetError());
     } else {
         SDL_DisplayMode mode{};
         const bool exact = v.display == 1 &&
@@ -630,7 +635,7 @@ void applyVideo(App& app) {
     applyOrientation(app);
     // The window manager applies the size when it gets to it: wait for it (up to a second) so the
     // next frame, and captures, have it
-    for (int i = 0; i < 50 && v.display == 0; ++i) {
+    for (int i = 0; i < 50 && sized; ++i) {
         SDL_PumpEvents();
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(app.window, &pw, &ph);
@@ -1621,10 +1626,27 @@ void resetAnswer(App& app, bool yes, bool cancelled) {
     app.resetAsk = 0;
     // (No: 2.2.0's 2; the Vita's OptionPrc 10 plays 3 for its No - the × is the pad's way there)
     if (!yes) { menuSound(app, cancelled ? se::kBack : se::kChoose); return; }
+    // (a save that won't go - read-only, locked -: said, the progress in play kept and Reset Data there to try again; the
+    // original took no notice, and the next start read the one left - resume.dat's bonus flags. One already gone counts as gone)
+    std::string left;
+    std::vector<std::string> saves;
+    for (int pair = 1; pair <= 4; ++pair) saves.push_back(slotPath(app, pair));
+    saves.push_back(dataPath(app));
+    saves.push_back(savePath(app, "resume.dat"));
+    for (const std::string& f : saves)
+        if (!SDL_RemovePath(f.c_str()) && SDL_GetPathInfo(f.c_str(), nullptr)) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Reset Data: %s: %s", f.c_str(), SDL_GetError());
+            left += "\n" + f;
+        }
+    if (!left.empty()) {
+        menuSound(app, se::kBuzzer);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chaos Rings",
+                                 ("Reset Data couldn't delete these saves:" + left +
+                                  "\n\nThe game in play was kept. Check they can be written, then choose Reset Data again.").c_str(),
+                                 app.window);
+        return;
+    }
     menuSound(app, 13); // (0x9e on Omega's numbering)
-    for (int pair = 1; pair <= 4; ++pair) SDL_RemovePath(slotPath(app, pair).c_str());
-    SDL_RemovePath(dataPath(app).c_str());
-    SDL_RemovePath(savePath(app, "resume.dat").c_str());
     app.game = cr::GameState();
     cr::giveDataItems(app.game); // (prty_init_all: 0xc4fd0's items)
     app.playSeconds = 0; // (prty_init_all: the play time is in the block it clears)
@@ -2710,7 +2732,14 @@ void loseToArk(App& app) {
     w.pos[0] = -140, w.pos[1] = -1, w.pos[2] = 25;
     w.angleDegrees = 180;
     cr::addOz(app.game, -(app.game.oz * 20 / 100));
-    performWarp(app, w, -1);
+    // (the Ark's field missing or unreadable - performWarp refuses it and the field in play stays -: no area
+    // script 0 queued against that field; a warp there without a leader is false yet arrived, the map and area its)
+    if (!performWarp(app, w, -1) && (app.mapNumber != w.map || app.area != w.area)) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "lost battle: the Ark (map %d, %s) didn't load; staying on map %d", w.map,
+                     cr::kMapCollisionFile[w.map], app.mapNumber);
+        app.lastEvent = "lost: the Ark didn't load";
+        return;
+    }
     // _btl_lose (2.2.0 0xb6f8) stores the load flags as 0x27: bit 1 runs the area's script 0
     // (fldread_evt_init2), bit 3 clear - no room entry script (EvrStart 5)
     app.pendingEntry = App::Entry::Area;
