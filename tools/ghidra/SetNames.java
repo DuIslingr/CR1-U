@@ -12,22 +12,32 @@ import ghidra.program.model.listing.Function;
 import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.SymbolTable;
+import ghidra.program.model.symbol.SymbolUtilities;
 
 public class SetNames extends GhidraScript {
     @Override
     public void run() throws Exception {
         SymbolTable st = currentProgram.getSymbolTable();
-        int named = 0, reset = 0, missing = 0;
+        int named = 0, reset = 0, missing = 0, bad = 0, row = 0;
         try (BufferedReader r = new BufferedReader(new FileReader(getScriptArgs()[0]))) {
             String line;
             while ((line = r.readLine()) != null) {
+                ++row;
                 if (line.isEmpty() || line.startsWith("#")) continue;
                 String[] c = line.split("\t", -1);
+                // (a row needs an entry and a name, and a name no empty part: "::x" or "A::" make no namespace)
+                if (c.length < 2 || c[1].isEmpty() || (!c[1].equals("-") && (c[1].startsWith("::") || c[1].endsWith("::")
+                        || c[1].contains("::::")))) {
+                    ++bad;
+                    println("row " + row + ": not entry<TAB>name[<TAB>comment]: " + line);
+                    continue;
+                }
                 Address at = toAddr(c[0]);
                 Function f = getFunctionAt(at);
                 if (f == null) { ++missing; println("no function at " + c[0]); continue; }
                 if (c[1].equals("-")) {
-                    f.getSymbol().setNameAndNamespace("FUN_" + at, currentProgram.getGlobalNamespace(), SourceType.DEFAULT);
+                    f.getSymbol().setNameAndNamespace(SymbolUtilities.getDefaultFunctionName(at), currentProgram.getGlobalNamespace(),
+                                                      SourceType.DEFAULT);
                     setPlateComment(at, null);
                     ++reset;
                     continue;
@@ -41,6 +51,6 @@ public class SetNames extends GhidraScript {
                 ++named;
             }
         }
-        println(String.format("SetNames: %d named, %d reset, %d not found", named, reset, missing));
+        println(String.format("SetNames: %d named, %d reset, %d not found, %d bad rows", named, reset, missing, bad));
     }
 }

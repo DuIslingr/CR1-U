@@ -16,9 +16,13 @@ NODE_SIZE = {0: 32, 1: 40}
 
 
 def parse(data):
+    if len(data) < 32:
+        raise ValueError("shorter than the 32-byte header")
     tree, nv, np_, nn = struct.unpack_from("<Ihhh", data, 0)
     if tree not in NODE_SIZE:
         raise ValueError(f"unknown tree type {tree}")
+    if min(nv, np_, nn) < 0 or 32 + 12 * nv + 32 * np_ + NODE_SIZE[tree] * nn > len(data):
+        raise ValueError(f"counts {nv} / {np_} / {nn} don't fit the file")
     p = 32
     verts = [struct.unpack_from("<3f", data, p + 12 * i) for i in range(nv)]
     p += 12 * nv
@@ -30,6 +34,8 @@ def parse(data):
     lists = []
     for node in nodes:
         n = sum(struct.unpack_from("<4h", node, 4))
+        if p + 2 * max(n, 0) > len(data):
+            raise ValueError(f"index list at {p:#x} runs past the end")
         lists.append(struct.unpack_from("<%dh" % max(n, 0), data, p) if n > 0 else ())
         p += 2 * max(n, 0)
     return {"tree": tree, "verts": verts, "polys": polys, "nodes": nodes, "lists": lists, "end": p,

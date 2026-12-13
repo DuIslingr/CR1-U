@@ -11,6 +11,7 @@ import java.util.TreeSet;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.lang.Register;
+import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.mem.MemoryBlock;
 
@@ -27,9 +28,6 @@ public class VitaFindFunctions extends GhidraScript {
         setAnalysisOption(currentProgram, "ARM Aggressive Instruction Finder", "true");
         Memory mem = currentProgram.getMemory();
         Register tmode = currentProgram.getProgramContext().getRegister("TMode");
-        MemoryBlock code = null;
-        for (MemoryBlock b : mem.getBlocks())
-            if (b.isExecute()) code = b;
         TreeSet<Address> found = new TreeSet<>();
         for (MemoryBlock b : mem.getBlocks()) {
             if (!b.isInitialized()) continue;
@@ -37,7 +35,12 @@ public class VitaFindFunctions extends GhidraScript {
                 long v = mem.getInt(a) & 0xffffffffL;
                 if ((v & 1) == 0) continue;
                 Address t = toAddr(v & ~1L);
-                if (!code.contains(t) || getFunctionContaining(t) != null || getInstructionContaining(t) != null)
+                MemoryBlock tb = mem.getBlock(t); // (any executable block, not only the last listed)
+                if (tb == null || !tb.isExecute() || getFunctionContaining(t) != null) continue;
+                // code already there: only an instruction starting at t, in Thumb (one inside another isn't a start)
+                Instruction in = getInstructionContaining(t);
+                if (in != null && (!in.getAddress().equals(t)
+                        || !BigInteger.ONE.equals(currentProgram.getProgramContext().getValue(tmode, t, false))))
                     continue;
                 if (prologue(t)) found.add(t);
             }
@@ -45,8 +48,11 @@ public class VitaFindFunctions extends GhidraScript {
         int made = 0;
         for (Address t : found) {
             if (getFunctionContaining(t) != null) continue;
-            currentProgram.getProgramContext().setValue(tmode, t, t, BigInteger.ONE);
-            if (disassemble(t) && createFunction(t, null) != null) ++made;
+            if (getInstructionAt(t) == null) { // (disassembled already: the function alone)
+                currentProgram.getProgramContext().setValue(tmode, t, t, BigInteger.ONE);
+                if (!disassemble(t)) continue;
+            }
+            if (createFunction(t, null) != null) ++made;
         }
         println(String.format("VitaFindFunctions: %d pointer targets on a prologue, %d functions made; aggressive finder on",
                               found.size(), made));

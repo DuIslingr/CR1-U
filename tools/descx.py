@@ -39,7 +39,7 @@ def load_binary(path):
 
     def rd32(addr):
         for vm, fo, fsz in segs:
-            if vm <= addr < vm + fsz:
+            if vm <= addr and addr + 4 <= vm + fsz and fo + addr - vm + 4 <= len(b):  # (all four bytes)
                 return struct.unpack_from("<I", b, fo + addr - vm)[0]
         return None
     return rd32
@@ -126,10 +126,13 @@ def main():
         cond = op[-2:] in ("eq", "ne", "lt", "gt", "le", "ge", "hi", "ls", "lo", "hs", "mi", "pl") \
             and op not in ("bne", "beq", "blt", "bgt", "ble", "bge", "bhi", "bls", "blo", "bhs")
         base = re.sub(r"(eq|ne|lt|gt|le|ge|hi|ls|lo|hs|mi|pl)$", "", op) if cond else op
+        # a conditional instruction may not run: what it writes becomes unknown, not its value
+        before = (dict(regs), dict(mem)) if cond else None
         try:
             if base == "ldr" and "[pc" in args:
                 lit = int(re.search(r"@ 0x([0-9a-f]+)", args).group(1), 16)
-                regs[a[0]] = ("const", rd32(lit))
+                v = rd32(lit)
+                regs[a[0]] = ("const", v) if v is not None else None
             elif base in ("mov", "movw") and len(a) == 2:
                 v = val(a[1])
                 regs[a[0]] = v
@@ -185,6 +188,13 @@ def main():
         except (ValueError, IndexError, AttributeError):
             if a:
                 regs[a[0]] = None
+        if before:
+            for k in regs:
+                if regs[k] != before[0].get(k):
+                    regs[k] = None
+            for k in mem:
+                if mem[k] != before[1].get(k):
+                    mem[k] = None
 
 
 if __name__ == "__main__":

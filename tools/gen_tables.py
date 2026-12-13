@@ -38,9 +38,9 @@ def main():
 
     def rd(addr, n):
         for vm, fo, fsz in segs:
-            if vm <= addr < vm + fsz:
+            if vm <= addr and addr + n <= vm + fsz and fo + addr - vm + n <= len(data):  # (all of it)
                 return data[fo + addr - vm:fo + addr - vm + n]
-        raise ValueError(hex(addr))
+        raise ValueError(hex(addr))  # (a short read: cstr would ask for the same byte for ever)
 
     u32 = lambda a: struct.unpack("<I", rd(a, 4))[0]
 

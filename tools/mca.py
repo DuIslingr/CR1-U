@@ -34,9 +34,13 @@ def parse_action(d, pos):
     r = R(d, pos)
     size, cls, oid, user = r.take("IIii")
     end = pos + size
+    if size < 33 or end > len(d):  # (16-byte record header + 17: the action's own)
+        raise ValueError(f"action at {pos:#x}: size {size} outside the file")
     unk0, compressed, dsize, duration, b0, b1, nseg = r.take("IBIfBBH")
     if compressed:
-        data, _ = hilzw.decode(d, r.p)
+        data, stop = hilzw.decode(d[:end], r.p)  # (the record's bytes only: never the next action's)
+        if stop > end:
+            raise ValueError(f"action at {pos:#x}: compressed data runs past its end")
         s = R(data)
     else:
         data = d[r.p:end]
@@ -64,6 +68,8 @@ def parse_action(d, pos):
                         vals = []
                         for i in range(comps):
                             sz = VALUE_SIZE[(fmt >> (2 * i)) & 3]
+                            if s.p + sz > len(s.d):
+                                raise ValueError(f"key component cut short at {s.p:#x}")
                             vals.append(int.from_bytes(s.d[s.p:s.p + sz], "little", signed=True) if sz else None)
                             s.p += sz
                     keys.append((t, flags, fmt, tuple(vals)))
@@ -74,7 +80,8 @@ def parse_action(d, pos):
 
 
 def parse_mca(d, base=0):
-    assert d[base:base + 4] == b"MCA_", "not MCA"
+    if d[base:base + 4] != b"MCA_":
+        raise ValueError("not MCA")
     r = R(d, base + 4)
     version, option = r.take("IB")
     r.p += 3

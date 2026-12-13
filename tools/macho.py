@@ -9,7 +9,7 @@ for _ in range(ncmds):
     off += size
 def rd(addr, n):
     for vm, fo, fsz in segs:
-        if vm <= addr < vm + fsz: return b[fo + addr - vm: fo + addr - vm + n]
+        if vm <= addr and addr + n <= vm + fsz and fo + addr - vm + n <= len(b): return b[fo + addr - vm: fo + addr - vm + n]  # (all of it file-backed in this segment)
     return b''
 addr, n = int(sys.argv[2], 16), int(sys.argv[3], 0)
 data = rd(addr, n)

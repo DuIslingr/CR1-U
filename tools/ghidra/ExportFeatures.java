@@ -162,6 +162,8 @@ public class ExportFeatures extends GhidraScript {
                          ninstr, blocks, json(mn.toString().trim()), list(calls), list(strings), String.join(",", consts));
                 ++n;
             }
+            // (PrintWriter keeps its I/O errors to itself: a full disk would pass for a finished export)
+            if (w.checkError()) throw new java.io.IOException("writing " + out + " failed");
         }
         println("ExportFeatures: " + n + " functions -> " + out);
     }

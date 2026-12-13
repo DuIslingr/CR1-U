@@ -41,6 +41,7 @@ public class VitaSetup extends GhidraScript {
                     new DisassembleCommand(at, new AddressSet(at, at.add(15)), true).applyTo(currentProgram);
                     Function f = getFunctionAt(at);
                     if (f == null) f = createFunction(at, name);
+                    if (f == null) { println("import stub " + name + " at " + at + ": no function made"); continue; }
                     Namespace ns = currentProgram.getSymbolTable().getOrCreateNameSpace(
                         currentProgram.getGlobalNamespace(), lib, SourceType.IMPORTED);
                     f.getSymbol().setNameAndNamespace(name, ns, SourceType.IMPORTED);
@@ -54,6 +55,7 @@ public class VitaSetup extends GhidraScript {
                     Function f = getFunctionAt(at);
                     if (f == null) f = createFunction(at, name);
                     else f.setName(name, SourceType.IMPORTED);
+                    if (f == null) { println("export " + name + " at " + at + ": no function made"); continue; }
                     addEntryPoint(at);
                     ++exports;
                 } else {

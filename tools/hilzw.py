@@ -57,7 +57,7 @@ def decode(buf, pos=0):
             entry = dict_[code]
             if prev is not None and len(dict_) < 4096:
                 dict_.append(prev + entry[:1])
-        elif prev is not None:
+        elif code == len(dict_) and prev is not None:  # (KwKwK: only the next free code)
             entry = prev + prev[:1]
             dict_.append(entry)
         else:
