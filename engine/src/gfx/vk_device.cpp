@@ -225,7 +225,7 @@ public:
         for (VkSemaphore s : presentSems_) vkDestroySemaphore(device_, s, nullptr);
         presentSems_.clear();
         for (auto& t : textures_)
-            if (t.live) freeTexture(t);
+            if (t.live || t.image) freeTexture(t); // (and an upload's kept when its end wasn't seen: upload)
         if (readback_.buffer) {
             vkDestroyBuffer(device_, readback_.buffer, nullptr);
             vkFreeMemory(device_, readback_.memory, nullptr);
@@ -273,6 +273,7 @@ public:
         t.height = img.height;
         t.alphaOnly = img.alphaOnly;
         if (img.width <= 0 || img.height <= 0 || img.rgba.size() < size_t(img.width) * img.height * 4) return t;
+        if (halted_) return t; // (the renderer stopped: halt)
         size_t index = textures_.size();
         for (size_t i = 0; i < textures_.size(); ++i)
             if (!textures_[i].live) {
@@ -336,9 +337,17 @@ public:
         }
         barrierMip(cb, rec.image, rec.mips - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
-        const bool copied = endOneTime(cb);
+        if (!endOneTime(cb)) {
+            // (never submitted: an image with no pixels, its layout undefined - freed with its staging. Submitted
+            // and its end never seen - the renderer stopped (endOneTime): both kept, the GPU may still use them,
+            // the image freed at shutdown)
+            if (!halted_) {
+                freeAlloc(staging);
+                freeTexture(rec);
+            }
+            return t;
+        }
         freeAlloc(staging);
-        if (!copied) return freeTexture(rec), t; // (never submitted: an image with no pixels, its layout undefined)
         rec.live = true;
         t.id = unsigned(index + 1);
         return t;
@@ -410,6 +419,7 @@ public:
     // ---- frames ----
 
     void beginFrame(int w, int h) override {
+        if (halted_) return; // (no frame: nothing recorded, endFrame's !inFrame_)
         w = std::max(w, 1);
         h = std::max(h, 1);
         ++serial_;
@@ -791,13 +801,26 @@ public:
                 swapchainDirty_ = true;
             }
             if (!ok(vkQueueSubmit(queue_, 1, &empty, f.fence))) {
+                // (the acquire's semaphore, never waited on, keeps its signal - a later acquire can't be handed it -
+                // so it's made anew as well; either not made: the renderer stopped, not a null handle used next time)
                 vkDeviceWaitIdle(device_);
                 vkDestroyFence(device_, f.fence, nullptr);
                 VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
                 fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;
                 f.fence = VK_NULL_HANDLE;
-                ok(vkCreateFence(device_, &fi, nullptr, &f.fence));
+                bool remade = ok(vkCreateFence(device_, &fi, nullptr, &f.fence));
+                if (image != UINT32_MAX) {
+                    vkDestroySemaphore(device_, f.acquired, nullptr);
+                    f.acquired = VK_NULL_HANDLE;
+                    VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+                    remade = ok(vkCreateSemaphore(device_, &sci, nullptr, &f.acquired)) && remade;
+                }
+                if (!remade) halt("a frame's fence or semaphore couldn't be made again");
             }
+            // (what the frame recorded never ran: FSR 3's first-time layouts and Lanczos table set up again - its
+            // resize, after an idle GPU - and every upscaler's history started anew)
+            if (active_ == Upscaler::Fsr3) fsr_.discardRecorded();
+            historyReset_ = true;
             cmd_ = VK_NULL_HANDLE;
             haveFrame_ = false;
             return;
@@ -1779,7 +1802,10 @@ private:
         return uploadCmd_;
     }
 
-    // false: the work wasn't submitted (or didn't finish) - nothing waited for, as the fence would never signal
+    // false: the work wasn't submitted - nothing waited for, as the fence would never signal - or its end wasn't
+    // seen. A fence wait refused (out of memory) is settled by the device's idle: done after all, true. That refused
+    // too, or the device lost: the renderer stopped (halt) - what the work uses is then kept, not freed, as the GPU
+    // may still be using it, and the command buffer and fence aren't reused
     bool endOneTime(VkCommandBuffer cb) {
         if (!ok(vkEndCommandBuffer(cb))) return false;
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -1787,7 +1813,19 @@ private:
         si.pCommandBuffers = &cb;
         vkResetFences(device_, 1, &uploadFence_);
         if (!ok(vkQueueSubmit(queue_, 1, &si, uploadFence_))) return false;
-        return ok(vkWaitForFences(device_, 1, &uploadFence_, VK_TRUE, UINT64_MAX));
+        if (ok(vkWaitForFences(device_, 1, &uploadFence_, VK_TRUE, UINT64_MAX))) return true;
+        if (ok(vkDeviceWaitIdle(device_))) return true;
+        halt("a GPU upload's end couldn't be waited for");
+        return false;
+    }
+
+    // The GPU's state can no longer be known or kept (a wait refused even at idle, a frame's fence or semaphore
+    // not made again): nothing more recorded or submitted - no frames, uploads or read-backs - rather than a
+    // handle used that's null or still in use. Said once, in the log
+    void halt(const char* why) {
+        if (!halted_)
+            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan: %s - nothing more can be drawn; restart the game", why);
+        halted_ = true;
     }
 
     bool createImage(int w, int h, VkFormat format, VkImageUsageFlags usage, VkImage& image, Alloc& mem, int samples = 1) {
@@ -2032,6 +2070,7 @@ private:
     uint64_t serial_ = 0;
     bool inFrame_ = false, haveFrame_ = false, colorWrite_ = true, vsync_ = true, swapchainDirty_ = true;
     bool surfaceStale_ = false, deviceLostLogged_ = false, surfaceRetrying_ = false; // (surfaceChanged / a surface lost: made anew before the next present)
+    bool halted_ = false; // (halt: nothing more drawn)
     int errors_ = 0;
     // Offscreen target
     int targetW_ = 0, targetH_ = 0;
