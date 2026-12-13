@@ -1121,15 +1121,20 @@ std::string trilogyAside(const std::string& done) {
 // The carry's list, beside the trilogy's folder (never in the staged copy: a publish would take it along): the
 // entries about to be moved into it, one a line, written before the first - the four ports write and read it alike
 std::string carriedList(const std::string& done) { return noSlash(done) + ".carried"; }
-std::vector<std::string> readCarried(const std::string& done) {
-    std::vector<std::string> out;
-    std::ifstream f(fsPath(carriedList(done)));
+// (false: a list there that can't be opened or read to its end - what it names unknown, so nothing it may name is
+// dropped. No list: true, none - nothing was carried)
+bool readCarried(const std::string& done, std::vector<std::string>& out) {
+    out.clear();
+    const std::string list = carriedList(done);
+    if (!present(list)) return true;
+    std::ifstream f(fsPath(list), std::ios::binary);
+    if (!f.is_open()) return false;
     const std::vector<std::string> all = otherTrilogyEntries("");
     for (std::string line; std::getline(f, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (std::find(all.begin(), all.end(), line) != all.end()) out.push_back(line); // (only a trilogy entry's name)
     }
-    return out;
+    return f.eof() && !f.bad(); // (stopped by a read error - a folder in its place too -, not at its end: not all read)
 }
 bool writeCarried(const std::string& done, const std::vector<std::string>& entries) {
     std::string text;
@@ -1142,13 +1147,18 @@ bool writeCarried(const std::string& done, const std::vector<std::string>& entri
 // go back (`part` is then kept, not removed: nothing lost). `anyPort`: a staged copy a cut-short run left - this port's
 // or another's, whose carried games may include CR1: only what its list names, and only where that place is empty (a
 // carried one was moved out of it; one whose place is taken is that run's new copy, dropped with `part`). No list:
-// nothing was carried - its staged copy, partial perhaps, is never put in place
+// nothing was carried - its staged copy, partial perhaps, is never put in place. A list there that can't be read: false
+// (`part` and the list both kept - what it named may be the only copy of another port's game)
 bool putCarriedBack(const std::string& part, const std::string& done, const std::string& tri, bool anyPort = false) {
     std::string to = done;
     if (!realDir(done))
         if (const std::string aside = trilogyAside(done); !aside.empty() && realDir(aside)) to = aside;
-    std::vector<std::string> left;
-    for (const std::string& e : anyPort ? readCarried(done) : otherTrilogyEntries(tri))
+    std::vector<std::string> named = otherTrilogyEntries(tri), left;
+    if (anyPort && !readCarried(done, named)) { // (its list unreadable: `part` and the list kept, for a start that can read it)
+        SDL_Log("setup: %s can't be read - %s kept, nothing in it dropped", carriedList(done).c_str(), part.c_str());
+        return false;
+    }
+    for (const std::string& e : named)
         if (present(part + e) && !(anyPort && realDir(to) && present(to + e))) left.push_back(e);
     if (left.empty()) return SDL_RemovePath(carriedList(done).c_str()), true;
     if (!realDir(to) && (present(done) || !SDL_CreateDirectory(done.c_str()))) to.clear();
@@ -2010,6 +2020,13 @@ bool vitaHoldsCopy(const SetupGame& g, const std::string& folder) {
         const std::string t = v + n + "/";
         bool own = false;
         for (const std::string& x : trilogyEntries(g.trilogyDir)) own = own || present(t + x);
+        // (or a copy of this game the start reads there, as it looks - releaseFolders: the folder and those in it, not
+        // the setup's .part / .old -: a flat one too, resources/cr1.psarc without a CR1/ folder or program)
+        if (!own && g.vitaOk && realDir(t)) {
+            own = g.vitaOk(t);
+            for (const std::string& s : namesIn(t))
+                own = own || (isDir(t + s) && !namedEnding(s, ".part") && !namedEnding(s, ".old") && g.vitaOk(t + s + "/"));
+        }
         if (n == "PCSG00457" && realDir(t) && !own) others = true;
         else more = true;
     }

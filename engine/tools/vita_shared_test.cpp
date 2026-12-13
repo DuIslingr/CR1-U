@@ -143,6 +143,21 @@ int main() {
         importInto(dump, solo);
         check(!has(sv + "PCSG00457.carried"), "a stale list cleared by a setup with nothing to carry");
     }
+    // a list there that can't be read (a folder in its place here; a file without read access alike): what it named
+    // unknown, so neither the recovery nor the next setup drops the .part - the only copy of a game carried into it -,
+    // the list kept too; once it reads, put back as any
+    fs::create_directories(fs::u8path(v + "PCSG00457.part"), ec);
+    fs::rename(fs::u8path(t + "CRO"), fs::u8path(v + "PCSG00457.part/CRO"), ec);
+    fs::create_directories(fs::u8path(v + "PCSG00457.carried/x"), ec);
+    check(cr::setupCutShort(game), "an unreadable list is something to put right");
+    cr::recoverSetup(game);
+    check(has(v + "PCSG00457.part/CRO/marker.txt") && has(v + "PCSG00457.carried") && !has(t + "CRO"),
+          "an unreadable list: the recovery keeps the .part and the list");
+    check(import(dump).empty() && has(v + "PCSG00457.part/CRO/marker.txt") && has(v + "PCSG00457.carried"),
+          "an unreadable list: the next setup stops, the .part and the list kept");
+    fs::remove_all(fs::u8path(v + "PCSG00457.carried"), ec), listed("CRO\n");
+    cr::recoverSetup(game);
+    check(others() && !has(v + "PCSG00457.part") && !has(v + "PCSG00457.carried"), "the list readable again: put back");
     // a list left with no staged copy (stale): gone with the recovery
     listed("CRO\n");
     check(cr::setupCutShort(game), "a list left is something to put right");
@@ -159,6 +174,20 @@ int main() {
     fs::remove(fs::u8path(other + "vita/PCSG00457/CR1.self"), ec), put(other + "vita/PCSG00497/eboot.bin");
     check(cr::vitaHoldsCopy(g, other), "CR1's own release beside it");
     check(cr::vitaHoldsCopy(g, game), "this game's copy");
+    // a flat copy of CR1 in the trilogy's folder (resources/cr1.psarc, no CR1/ or program) - read by a start, as the
+    // other places the start looks in there are -; the other games' data alone, or a cr1.psarc in a .part, still not
+    {
+        const std::string flat = (root / "flat").u8string() + "/", ft = flat + "vita/PCSG00457/";
+        put(ft + "CRO/resources/cro.psarc"), put(ft + "resources/cro.psarc"), put(ft + "CR2.self");
+        put(ft + "sce_sys/param.sfo"), put(ft + "staged.part/resources/cr1.psarc"), put(ft + "kept.old/cr1.psarc");
+        check(!cr::vitaHoldsCopy(g, flat), "the other games' data (and a cr1.psarc in a .part or .old) isn't CR1's copy");
+        put(ft + "resources/cr1.psarc");
+        check(cr::vitaHoldsCopy(g, flat), "a flat resources/cr1.psarc is CR1's copy");
+        fs::remove(fs::u8path(ft + "resources/cr1.psarc"), ec), put(ft + "cr1.psarc");
+        check(cr::vitaHoldsCopy(g, flat), "a cr1.psarc at the top is CR1's copy");
+        fs::remove(fs::u8path(ft + "cr1.psarc"), ec), put(ft + "PCSG00497/resources/cr1.psarc");
+        check(cr::vitaHoldsCopy(g, flat), "a copy one folder down is CR1's copy (the start looks there)");
+    }
     fs::remove_all(root, ec);
     std::printf("vita shared: %d problems\n", problems);
     return problems ? 1 : 0;

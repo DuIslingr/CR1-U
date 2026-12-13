@@ -86,7 +86,8 @@ bool setupCutShort(const std::string& folder);
 // <dir>.elf) in it. A Vita setup carries the other games' into its staged PCSG00457.part/ - listed first in
 // vita/PCSG00457.carried - and puts them back if it doesn't take the place; recoverSetup puts back what a run cut short
 // (any port's) listed, and the folder set aside as vita/PCSG00457.old (the four ports' name there - not .cr-setup.old)
-// where none is in its place. vitaHoldsCopy: whether `folder`'s vita/ is there and holds something of this game's -
+// where none is in its place. vitaHoldsCopy: whether `folder`'s vita/ is there and holds something of this game's - its
+// folder or program in PCSG00457/, or a copy the start reads there (game.vitaOk: a flat resources/cr1.psarc too) -,
 // not only a PCSG00457/ without it (the other ports' copies), nor the setup's own leftovers beside it
 bool vitaHoldsCopy(const SetupGame& game, const std::string& folder);
 
