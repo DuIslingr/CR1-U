@@ -34,6 +34,8 @@ cr::SaveData captureSave(const App& app) {
 // run as they would)
 bool applySave(App& app, const cr::SaveData& s) {
     if (s.map < 0 || s.map >= cr::kNumMaps) return false;
+    // (a map this copy's data lacks - performWarp's own check - refused before anything is torn down)
+    if (std::find(app.maps.begin(), app.maps.end(), std::string(cr::kMapCollisionFile[s.map])) == app.maps.end()) return false;
     bootTitle(app); // everything closed and torn down
     app.trackerArmed = false; // (SaveData_Load_init 71984: a load or a resume starts it again)
     app.runner.stop();
@@ -59,7 +61,10 @@ bool applySave(App& app, const cr::SaveData& s) {
     w.map = s.map;
     std::memcpy(w.pos, s.pos, sizeof w.pos);
     w.angleDegrees = s.yaw * 180.0f / 3.14159265f;
-    if (!performWarp(app, w, -1)) return false;
+    if (!performWarp(app, w, -1)) { // its field didn't load: the title again from its start (not an empty field), for
+        bootTitle(app);              // another save - a departure: nothing came back from here before
+        return false;
+    }
     app.walker.pos = {s.pos[0], s.pos[1], s.pos[2]};
     app.walker.heading = s.yaw;
     return true;
@@ -150,6 +155,12 @@ bool readData(const App& app, cr::SaveData& d) {
         d.wholeGame = true;
         return true;
     }
+    // one there that can't be read (damaged, or a later release's) is kept as it is: never replaced by the old files
+    if (SDL_GetPathInfo(dataPath(app).c_str(), nullptr)) {
+        static bool told = false;
+        if (!told) told = true, SDL_Log("save: %s can't be read; kept as it is", dataPath(app).c_str());
+        return false;
+    }
     std::vector<std::string> files;
     for (int pair = 1; pair <= 4; ++pair) files.push_back(slotPath(app, pair));
     if (!foldPairSaves(app, files, d)) return false;
@@ -184,6 +195,10 @@ bool saveGame(App& app, bool perfect) {
     cr::SaveData s = captureSave(app);
     cr::SaveData old;
     if (readData(app, old)) s.places = old.places;
+    else if (SDL_GetPathInfo(dataPath(app).c_str(), nullptr)) { // (one that can't be read: kept beside it first)
+        const std::string keep = savePath(app, ("data-unreadable-" + std::to_string(int64_t(std::time(nullptr))) + ".dat").c_str());
+        if (!SDL_CopyFile(dataPath(app).c_str(), keep.c_str())) return false;
+    }
     // (SaveLoadPrc 8, 73621-73623: mode 4's _SaveData_PerfectSaveInit (71526) first - every pair's place its Ark,
     // area 7 / 13 / 19 / 25, room 97 / 97 / 105 / 105, at (0, 7.5, 15) facing 0 - the saved marks kept; then the
     // pair in play's own place, as always)
@@ -197,7 +212,12 @@ bool saveGame(App& app, bool perfect) {
     s.places[size_t(s.route())] = s.placeInPlay();
     s.game.vars[9] = 0; // (71848: the saved copy's var 9, +0x30b28, written 0)
     if (!cr::writeSave(dataPath(app), s)) return false;
-    SDL_RemovePath(savePath(app, "resume.dat").c_str()); // (_removeContData: a save ends the resume point)
+    // (_removeContData: a save ends the resume point.) One that can't be removed is emptied - an empty file reads
+    // as none -; one that can't be emptied either is older than this save, and none older is offered (readResume):
+    // the save is done all the same
+    const std::string resume = savePath(app, "resume.dat");
+    if (!SDL_RemovePath(resume.c_str()) && !crstorage::replaceFile(resume, std::string()))
+        SDL_Log("save: %s can't be removed (%s); older than the save, it isn't offered", resume.c_str(), SDL_GetError());
     return true;
 }
 
@@ -299,6 +319,7 @@ void saveScreenYes(App& app) {
             ss.open = true;
             ss.message = -1;
             menuSound(app, se::kBuzzer);
+            if (app.booting) app.game.vars[1] = 0; // (the panel gone, back to Character Select - as Back - for another save)
         }
     } else if (ss.pending == 3) { // New: the boot script carries on with var 1 = the pair
         menuSound(app, se::kLoaded); // SaveLoadPrc plays it for any Yes in load mode
@@ -399,7 +420,7 @@ void drawSaveDate(App& app, cr::MenuPainter& m, const cr::SaveData& d, float a, 
     for (int i = 0; i < 4; ++i)
         if (i || tm.tm_hour >= 10) drawShopNumber(m, digit[i], 368 + dx + kAt[i], 58, 1, 12, a);
     m.picture(75, 392 + dx, 58, a);
-    const int secs = int(std::max(0.0, d.playSeconds));
+    const int secs = int(std::min(std::max(0.0, d.playSeconds), 999 * 3600.0 + 3599)); // (bounded before int: a save's any number)
     const int hours = std::min(999, secs / 3600), mins = std::min(59, secs / 60 % 60);
     m.quad(324 + dx, 84, 148, 40, dark, dark);
     m.picture(126, 344 + dx, 88, a);
@@ -516,6 +537,11 @@ void stepSaveScreen(App& app) {
         if (ss.startAfter) {
             ss.startAfter = false;
             saveScreenStart(app);
+            return;
+        }
+        if (ss.toTitle && ss.message < 0) { // the save failed: "Save data?" again, not the title (the progress
+            ss.phase = 1, ss.message = 57012;  // would go unsaved without its "without saving?" Yes) - a departure
+            ss.confirm = 0, ss.askLeave = false;
             return;
         }
         ss.open = false;
@@ -2069,8 +2095,8 @@ void campRefreshList(App& app) {
 void campNextCategory(App& app, int dir) {
     App::Camp& c = app.camp;
     const int n = campui::kCategories;
-    for (int k = dir ? 1 : 0; k <= n; ++k) {
-        const int cat = ((c.category + dir * k) % n + n) % n;
+    for (int k = dir ? 1 : 0; k <= n; ++k) { // (0: this one if it holds anything, else on forwards)
+        const int cat = ((c.category + (dir ? dir : 1) * k) % n + n) % n;
         if (!campItems(app, cat).empty() || k == n) {
             c.category = cat;
             break;
@@ -2483,7 +2509,6 @@ void campExitWarp(App& app) {
     c.phase = App::Camp::List;
     c.page = App::Camp::Main;
     c.exitT = 0;
-    ViewerHost(app).recoverPair();
     const int route = campRoute(app);
     cr::WarpRequest w;
     w.valid = true;
@@ -2491,7 +2516,15 @@ void campExitWarp(App& app) {
     w.map = (route == 2 && app.game.flag(0x759)) || (route == 3 && app.game.flag(0x8e9)) ? 0x69 : 0x61;
     w.pos[0] = 0, w.pos[1] = 7.5f, w.pos[2] = 15;
     w.angleDegrees = 0;
-    performWarp(app, w, -1); // (its field fades in from the white)
+    if (!performWarp(app, w, -1)) { // (home's field didn't load - this copy's data lacks it: a departure) the item back,
+        ++app.game.items[1];        // the field where it was out of the white, no recovery
+        app.fadeFrom = 1, app.fadeTo = 0, app.fadeFrames = 10, app.fadeT = 0;
+        menuSound(app, se::kBuzzer);
+        app.lastEvent = "Emergency Exit: home's field couldn't load";
+        SDL_Log("%s (map %d)", app.lastEvent.c_str(), w.map);
+        return;
+    }
+    ViewerHost(app).recoverPair(); // (pcparam_hpmp_recovery: the warp itself touches no member)
     app.lastEvent = "Emergency Exit: back home";
 }
 
@@ -2792,7 +2825,7 @@ void campPointerMove(App& app, float px, float py) {
         campFollowed(app, scrlist::follow(sl, campCursor(app), campScrollCount(app)));
     } else if (campSwipeBoard(app, p)) {
         app.camp.swipe = dx; // (the board drawn at d304c + 0x134: the finger's way, 64350)
-    } else if (list && sl.hold == ScrList::Rows) {
+    } else if (list && (sl.hold == ScrList::Rows || p.sideways)) { // (a swipe begun lets go of the rows: still followed)
         // MuScrList_Proc (54700-54760): a drag past 5 up or down scrolls (d1f9e); past 10 sideways first, on a list that
         // swipes, the list follows the finger less those 10 (d1f9d, d1fa4) and scrolls no more
         if (!p.sideways && !p.upright) {
@@ -4388,11 +4421,21 @@ void openResumePrompt(App& app) { // TitlePrc 0x13
     app.resumeMark = 0;
 }
 
+// The resume point to take up: resume.dat - an earlier release's (one pair's) folded into the one save as its
+// newest -, unless it is older than data.dat. A save ends the resume point (_removeContData): one the save couldn't
+// remove (saveGame) or one a failed import left is out by its date. (A Vita import's is stamped with its saves, as new)
+static bool readResume(const App& app, cr::SaveData& r) {
+    if (!cr::readSave(savePath(app, "resume.dat"), r)) return false;
+    cr::SaveData d;
+    if (!readData(app, d)) return true;
+    if (r.savedAt < d.savedAt) return false;
+    if (!r.wholeGame) cr::foldPairSave(d, r, &app.itemTable), r = d;
+    return true;
+}
+
 void offerResume(App& app) {
     if (app.resumePrompt || app.resumeNotice || !app.persist) return;
-    if (!cr::readSave(savePath(app, "resume.dat"), app.resumeData)) return;
-    cr::SaveData d; // (an earlier release's: one pair's, folded into the one save as its newest)
-    if (!app.resumeData.wholeGame && readData(app, d)) cr::foldPairSave(d, app.resumeData, &app.itemTable), app.resumeData = d;
+    if (!readResume(app, app.resumeData)) return;
     // (0xf, 73126-73135: ChkFlag(0x44) on the working block - cont.dat's here, Uty_LoadData's - and DAT_000d3370)
     if (!titleFlags(app).flag(0x44) && !app.interruptShown) {
         app.game.setFlag(0x44, true);
@@ -4586,12 +4629,8 @@ cr::GameState allPairsFlags(const App& app) {
 cr::GameState titleFlags(const App& app) {
     cr::GameState g;
     cr::SaveData d, r;
-    const bool haveData = readData(app, d);
-    if (cr::readSave(savePath(app, "resume.dat"), r)) {
-        if (!r.wholeGame && haveData) cr::foldPairSave(d, r, &app.itemTable), r = d;
-        orFlags(g, r.game);
-    } else if (haveData)
-        orFlags(g, d.game);
+    if (readResume(app, r)) orFlags(g, r.game);
+    else if (readData(app, d)) orFlags(g, d.game);
     for (int f : app.seenFlags) g.setFlag(f, true);
     return g;
 }

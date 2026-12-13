@@ -12,6 +12,10 @@ namespace cr {
 namespace {
 VkExportMetalObjectCreateInfoEXT gTextureExport{VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT, nullptr,
                                                 VK_EXPORT_METAL_OBJECT_TYPE_METAL_TEXTURE_BIT_EXT};
+VkExportMetalObjectCreateInfoEXT gQueueExport{VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT, nullptr,
+                                              VK_EXPORT_METAL_OBJECT_TYPE_METAL_COMMAND_QUEUE_BIT_EXT};
+VkExportMetalObjectCreateInfoEXT gDeviceExport{VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT, &gQueueExport,
+                                               VK_EXPORT_METAL_OBJECT_TYPE_METAL_DEVICE_BIT_EXT};
 } // namespace
 
 struct MetalFx::Impl {
@@ -23,6 +27,7 @@ struct MetalFx::Impl {
     int rw = 0, rh = 0, ow = 0, oh = 0;
     MTLPixelFormat cf = MTLPixelFormatInvalid, df = MTLPixelFormatInvalid, mf = MTLPixelFormatInvalid, of = MTLPixelFormatInvalid;
     std::string problem = "not started";
+    bool pendingReset = false; // (a reset - a new scaler's, or asked for - not yet committed: kept for the next encode)
 
     id<MTLTexture> texture(VkImage image) const {
         if (!exportObjects || !image) return nil;
@@ -48,6 +53,7 @@ void MetalFx::deviceExtensions(VkPhysicalDevice gpu, std::vector<const char*>& o
 }
 
 const void* MetalFx::imageExportInfo() { return &gTextureExport; }
+const void* MetalFx::instanceExportInfo() { return &gDeviceExport; }
 
 bool MetalFx::init(VkInstance instance, VkDevice device, VkQueue queue) {
     Impl& m = *impl_;
@@ -87,9 +93,9 @@ bool MetalFx::encode(const MetalFxInputs& in) {
     if (!m.problem.empty()) return false;
     if (@available(macOS 13.0, iOS 16.0, *)) {
         @autoreleasepool {
+            if (in.reset) m.pendingReset = true;
             id<MTLTexture> color = m.texture(in.color), depth = m.texture(in.depth), motion = m.texture(in.motion), out = m.texture(in.output);
             if (!color || !depth || !motion || !out) return false;
-            bool reset = in.reset;
             if (!m.scaler || m.rw != in.renderW || m.rh != in.renderH || m.ow != in.outW || m.oh != in.outH ||
                 m.cf != color.pixelFormat || m.df != depth.pixelFormat || m.mf != motion.pixelFormat || m.of != out.pixelFormat) {
                 MTLFXTemporalScalerDescriptor* d = [MTLFXTemporalScalerDescriptor new];
@@ -106,7 +112,7 @@ bool MetalFx::encode(const MetalFxInputs& in) {
                 if (!m.scaler) return m.problem = "MetalFX could not make its scaler", false;
                 m.rw = in.renderW, m.rh = in.renderH, m.ow = in.outW, m.oh = in.outH;
                 m.cf = color.pixelFormat, m.df = depth.pixelFormat, m.mf = motion.pixelFormat, m.of = out.pixelFormat;
-                reset = true;
+                m.pendingReset = true;
             }
             id<MTLFXTemporalScaler> s = m.scaler;
             s.colorTexture = color;
@@ -120,12 +126,13 @@ bool MetalFx::encode(const MetalFxInputs& in) {
             s.motionVectorScaleX = in.motionScaleX;
             s.motionVectorScaleY = in.motionScaleY;
             s.depthReversed = NO;
-            s.reset = reset;
+            s.reset = m.pendingReset;
             id<MTLCommandBuffer> cb = [m.mtlQueue commandBuffer];
-            if (!cb) return false;
+            if (!cb) return false; // (the reset still pending: the next encode's)
             cb.label = @"MetalFX temporal upscale";
             [s encodeToCommandBuffer:cb];
             [cb commit];
+            m.pendingReset = false;
             return true;
         }
     }

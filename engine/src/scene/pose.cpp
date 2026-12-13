@@ -136,6 +136,7 @@ void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fr
         float t[3] = {0, 0, 0}, s[3] = {0, 0, 0}, ax[2][3] = {{0, 0, 0}, {0, 0, 0}};
         bool anyT = false, anyR = false, anyS = false, scaled[2] = {false, false}, used[2] = {false, false};
         bool moved[2] = {false, false}, turned[2] = {false, false};
+        float own[2][2][3] = {}; // (each action's keyed X and Y axes: the fallback for a blend whose axes cancel)
         for (int a = 0; a < 2; ++a) {
             const Action* act = acts[a];
             if (!act || act->segments.empty() || (act->segments.size() > n && !emptyTail(skel, *act)) || i >= act->segments.size())
@@ -157,7 +158,7 @@ void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fr
                     float cols[3][3];
                     euler(tr.type, v, cols);
                     for (int r = 0; r < 2; ++r)
-                        for (int c = 0; c < 3; ++c) ax[r][c] += weights[a] * cols[r][c];
+                        for (int c = 0; c < 3; ++c) ax[r][c] += weights[a] * cols[r][c], own[a][r][c] = cols[r][c];
                     anyR = turned[a] = true;
                 }
             }
@@ -187,8 +188,21 @@ void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fr
                 o[0] = a[1] * b[2] - a[2] * b[1], o[1] = a[2] * b[0] - a[0] * b[2], o[2] = a[0] * b[1] - a[1] * b[0];
             };
             float z[3], y2[3];
-            norm(x);
-            cross(x, y, z);
+            auto len = [](const float* v) { return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); };
+            bool flat = len(x) < 1e-6f;
+            if (!flat) {
+                norm(x);
+                cross(x, y, z);
+                flat = len(z) < 1e-6f;
+            }
+            if (flat) { // (X cancelled, or Y turned onto it - a half blend of turns 180 degrees apart -: the heavier action's
+                        // own rotation, not a basis that collapses the node's geometry)
+                const int a = used[1] && (!used[0] || weights[1] >= weights[0]) ? 1 : 0;
+                for (int c = 0; c < 3; ++c)
+                    x[c] = turned[a] ? own[a][0][c] : node.axes[0][c], y[c] = turned[a] ? own[a][1][c] : node.axes[1][c];
+                norm(x);
+                cross(x, y, z);
+            }
             norm(z);
             cross(z, x, y2);
             for (int c = 0; c < 3; ++c) p.cols[0][c] = x[c], p.cols[1][c] = y2[c], p.cols[2][c] = z[c];
@@ -216,7 +230,8 @@ bool MotionBlend::step(int action, float& time, float frames, const std::vector<
     if (action != lastAction) {
         const bool blend = lastAction >= 0 && lastAction < int(actions.size()) && action >= 0 && action < int(actions.size());
         // (the old action at its next frame, as mdl_actctl_prc shows it under the new - not the one already shown)
-        const float d = blend ? actions[size_t(lastAction)].duration : 0;
+        // (a repeating action's frame wraps, a clamped one's holds its last keys - actionFrame's rule: only the first)
+        const float d = blend && actions[size_t(lastAction)].wrap == 2 ? actions[size_t(lastAction)].duration : 0;
         const float next = lastTime + frames;
         from = blend ? lastAction : -1, fromTime = d > 0 && next >= d ? std::fmod(next, d) : next, since = blend ? 0 : kFrames,
         changed = blend;
@@ -232,7 +247,7 @@ bool MotionBlend::step(int action, float& time, float frames, const std::vector<
     }
     // mdl_actctl_prc: the change's frame (k = 1) the old motion under the new, which holds its first
     // frame; the next (k = length) the new alone, still at its first frame; then it runs
-    const float d = from >= 0 && from < int(actions.size()) ? actions[size_t(from)].duration : 0;
+    const float d = from >= 0 && from < int(actions.size()) && actions[size_t(from)].wrap == 2 ? actions[size_t(from)].duration : 0;
     fromTime += frames;
     if (d > 0 && fromTime >= d) fromTime = std::fmod(fromTime, d);
     since += frames;
@@ -297,7 +312,10 @@ void skinMesh(const Model& model, const Mesh& mesh, const std::vector<Mat4>& wor
             deformed[p * 3] = v.x; deformed[p * 3 + 1] = v.y; deformed[p * 3 + 2] = v.z;
         }
     }
-    for (size_t v = 0; v < nRender; ++v) std::memcpy(&out[v * 3], &deformed[mesh.posOf[v] * 3], 3 * sizeof(float));
+    for (size_t v = 0; v < nRender; ++v) { // (a render vertex naming no bind position - none, or past them -: at the origin)
+        if (mesh.posOf[v] < nPos) std::memcpy(&out[v * 3], &deformed[size_t(mesh.posOf[v]) * 3], 3 * sizeof(float));
+        else out[v * 3] = out[v * 3 + 1] = out[v * 3 + 2] = 0;
+    }
 }
 
 } // namespace cr

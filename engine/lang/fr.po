@@ -81,6 +81,18 @@ msgid "Cheats"
 msgstr "Triches"
 
 #: src/app/scene_fx.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+"Les sauvegardes Vita ont été copiées, mais la sauvegarde du jeu n'a pas pu être créée à partir d'elles. Votre sauvegarde précédente reste celle utilisée ; réessayez l'importation."
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"La sauvegarde du jeu n'a pas pu être créée à partir des sauvegardes Vita, et les fichiers remplacés n'ont pas tous pu être remis en place : leurs copies se trouvent dans le dossier vita-backup du dossier de sauvegarde."
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "Langue du texte"
 

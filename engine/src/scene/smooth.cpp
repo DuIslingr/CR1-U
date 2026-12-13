@@ -81,7 +81,13 @@ void smoothMesh(const Model& model, Mesh& m, int L, float cosCrease, SmoothStats
         return n > 0 && std::fabs(det) > 1e-6f * n * n * n;
     };
     if (haveBind && attach >= 0 && attach < int(skel.restWorld.size()) && attach < int(skel.restWorldInverse.size()) &&
-        invertible(skel.restWorld[attach])) {
+        invertible(skel.restWorld[attach]) && [&] { // (and the stored inverse undoes it: affineInverse gives identity for a
+                                                    // tiny scale this passes - bind derived through it would be rest's)
+            const Mat4 id = skel.restWorldInverse[attach] * skel.restWorld[attach];
+            for (int i = 0; i < 16; ++i)
+                if (std::fabs(id.m[i] - (i % 5 == 0 ? 1.0f : 0.0f)) > 1e-3f) return false;
+            return true;
+        }()) {
         float size = 1e-6f;
         for (size_t i = 0; i < m.positions.size(); ++i) size = std::max(size, std::fabs(m.positions[i]));
         derivedBind = true;
@@ -156,13 +162,21 @@ void smoothMesh(const Model& model, Mesh& m, int L, float cosCrease, SmoothStats
     // A new position (bind point + blended bone weights of the corners `p`, weights `w`)
     auto newPos = [&](Vec3 rest, Vec3 bind, const float* w, const uint32_t* p) {
         const uint32_t id = uint32_t(posCount++);
-        if (derivedBind) bind = skel.restWorldInverse[attach].transformPoint(&rest.x);
+        if (derivedBind) {
+            const float r3[3] = {rest.x, rest.y, rest.z}; // (transformPoint reads three floats: an array, not &rest.x)
+            bind = skel.restWorldInverse[attach].transformPoint(r3);
+        }
         out.bindPositions.insert(out.bindPositions.end(), {bind.x, bind.y, bind.z});
         if (skinned) {
             float acc[256] = {};
-            for (int c = 0; c < 3; ++c)
+            // (a corner with no influences moves with the attachment - skinMesh's -: its weight on the bone index just
+            // past boneNodes, which skinMesh and the glTF export take as the attachment; all three such, it stays one)
+            const bool anyWeighted = m.influenceCount[p[0]] || m.influenceCount[p[1]] || m.influenceCount[p[2]];
+            for (int c = 0; c < 3; ++c) {
+                if (!m.influenceCount[p[c]] && anyWeighted && m.boneNodes.size() < 256) acc[m.boneNodes.size()] += w[c];
                 for (int i = 0; i < m.influenceCount[p[c]]; ++i)
                     acc[m.influenceBone[p[c] * 4 + i]] += w[c] * m.influenceWeight[p[c] * 4 + i];
+            }
             uint8_t bones[4] = {};
             float weights[4] = {}, total = 0;
             int k = 0;
@@ -209,7 +223,7 @@ void smoothMesh(const Model& model, Mesh& m, int L, float cosCrease, SmoothStats
         }
         return StepKey(a, b, s);
     };
-    std::map<StepKey, std::array<Vec3, 2>> edgeGeom;
+    std::map<StepKey, Vec3> edgeGeom;
     std::map<StepKey, uint32_t> edgePos, edgeRender;
 
     std::vector<uint32_t> grid(size_t((L + 1) * (L + 1)));
@@ -259,16 +273,15 @@ void smoothMesh(const Model& model, Mesh& m, int L, float cosCrease, SmoothStats
                     else { a = 2; b = 0; s = k0; }
                     const StepKey gk = stepKey(g[a], g[b], s);
                     auto git = edgeGeom.find(gk);
-                    if (git == edgeGeom.end()) {
-                        std::array<Vec3, 2> pts{evalPatch(patch[0], w), bindSpace ? evalPatch(patch[1], w) : Vec3{}};
-                        git = edgeGeom.emplace(gk, pts).first;
-                    }
-                    const Vec3 rest = git->second[0], bind = git->second[1];
+                    if (git == edgeGeom.end()) git = edgeGeom.emplace(gk, evalPatch(patch[0], w)).first;
+                    const Vec3 rest = git->second;
                     uint32_t pos = 0;
-                    if (haveBind) {
+                    if (haveBind) { // (bind space's point by its own edge - the position ids' -, not the welded rest edge's:
+                                    // two faces sharing a rest edge can have bind edges of their own)
                         const StepKey pk = stepKey(p[a], p[b], s);
                         auto pit = edgePos.find(pk);
-                        pos = pit != edgePos.end() ? pit->second : (edgePos[pk] = newPos(rest, bind, w, p));
+                        pos = pit != edgePos.end() ? pit->second
+                                                   : (edgePos[pk] = newPos(rest, bindSpace ? evalPatch(patch[1], w) : Vec3{}, w, p));
                     }
                     const StepKey rk = stepKey(r[a], r[b], s);
                     auto rit = edgeRender.find(rk);

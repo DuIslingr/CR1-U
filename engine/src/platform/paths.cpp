@@ -1,4 +1,5 @@
 #include "platform/paths.hpp"
+#include "platform/atomic_file.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -27,13 +28,18 @@ bool looksLikeData(const std::string& dir) {
     return SDL_GetPathInfo((dir + "sys.evt").c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
-// the folders in `dir` (each with its separator), sorted
+// the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.part (an
+// unpacking or copy under way, or cut short) and <name>.cr-setup.old (the copy it replaces, set aside till the new one
+// is in) - any <name>.old skipped as well, a player's own set-aside copy among them
 std::vector<std::string> subfolders(const std::string& dir) {
     std::vector<std::string> out;
     int count = 0;
     char** names = SDL_GlobDirectory(dir.c_str(), "*", 0, &count);
-    for (int i = 0; names && i < count; ++i)
-        if (isDir(dir + names[i])) out.push_back(withSlash(dir + names[i]));
+    for (int i = 0; names && i < count; ++i) {
+        const std::string n = names[i];
+        const bool setups = (n.size() > 5 && n.compare(n.size() - 5, 5, ".part") == 0) || (n.size() > 4 && n.compare(n.size() - 4, 4, ".old") == 0);
+        if (!setups && isDir(dir + n)) out.push_back(withSlash(dir + n));
+    }
     SDL_free(names);
     std::sort(out.begin(), out.end());
     return out;
@@ -170,8 +176,8 @@ bool writable(const std::string& dir) {
     const std::string probe = dir + ".write-test";
     SDL_IOStream* f = SDL_IOFromFile(probe.c_str(), "wb");
     if (!f) return false;
-    const bool ok = SDL_WriteIO(f, "x", 1) == 1;
-    SDL_CloseIO(f);
+    bool ok = SDL_WriteIO(f, "x", 1) == 1;
+    ok = SDL_CloseIO(f) && ok; // (a write the close can't flush - a full disk - isn't one)
     SDL_RemovePath(probe.c_str());
     return ok;
 }
@@ -182,23 +188,61 @@ bool isFile(const std::string& p) {
 }
 
 // the saves and settings of an earlier per-user install copied - never moved - into a portable folder that has
-// none of its own yet (its first start): settings.ini and every .dat, each only where the portable folder lacks it
-void copyEarlierSaves(const std::string& to) {
-    if (isFile(to + "settings.ini")) return;
-    const std::string from = peekPerUserDir();
-    if (from == to) return;
+// none of its own yet (its first start): settings.ini and every .dat, each only where the portable folder lacks it.
+// A copy cut short (a file that failed, the program stopped) leaves .copying-earlier there, naming the files it has
+// not copied yet: the next start goes on with those alone - rather than take the settings.ini or save it did copy
+// for its own -, each still only where the portable folder lacks it. Not the others: one copied and removed since
+// (a save takes cont.dat away) isn't copied back; and Reset Data ends the copy (scene_fx) - the saves it removed
+// stay removed. False: that record couldn't be written or read (or, the copy done, removed) - nothing copied without it, and the
+// caller keeps to the per-user folder this start, as a copy no next start could finish or tell apart from the player's own
+bool copyEarlierSaves(const std::string& to) {
+    const std::string pending = to + ".copying-earlier";
+    std::vector<std::string> names;
     int count = 0;
-    char** dats = SDL_GlobDirectory(to.c_str(), "*.dat", 0, &count);
-    SDL_free(dats);
-    if (count > 0) return; // (saves of its own: not a first start)
-    std::vector<std::string> names = {"settings.ini"};
-    char** found = SDL_GlobDirectory(from.c_str(), "*.dat", 0, &count);
-    for (int i = 0; found && i < count; ++i) names.push_back(found[i]);
-    SDL_free(found);
-    int copied = 0;
+    if (isFile(pending)) {
+        char* text = static_cast<char*>(SDL_LoadFile(pending.c_str(), nullptr));
+        if (!text) return false; // (the record there but unreadable: kept, for a start that can read it - not taken for none left)
+        for (const char *at = text, *e; *at; at = *e ? e + 1 : e) {
+            e = std::strchr(at, '\n');
+            if (!e) e = at + std::strlen(at);
+            const std::string n(at, e);
+            if (!n.empty() && n != ".." && n.find_first_of("/\\:") == std::string::npos) names.push_back(n); // (a name in the folder alone)
+        }
+        SDL_free(text);
+    } else {
+        if (isFile(to + "settings.ini")) return true;
+        char** dats = SDL_GlobDirectory(to.c_str(), "*.dat", 0, &count);
+        SDL_free(dats);
+        if (count > 0) return true; // (saves of its own: not a first start)
+    }
+    const std::string from = peekPerUserDir();
+    if (from == to) return SDL_RemovePath(pending.c_str()) || !isFile(pending);
+    if (!isFile(pending)) {
+        names = {"settings.ini"};
+        char** found = SDL_GlobDirectory(from.c_str(), "*.dat", 0, &count);
+        for (int i = 0; found && i < count; ++i) names.push_back(found[i]);
+        SDL_free(found);
+    }
+    std::string todo; // (what is left to copy: in the earlier install, not in the portable folder)
     for (const std::string& n : names)
-        if (isFile(from + n) && !isFile(to + n) && SDL_CopyFile((from + n).c_str(), (to + n).c_str())) ++copied;
+        if (isFile(from + n) && !isFile(to + n)) todo += n + "\n";
+    // (named before a file is copied: a stop meanwhile goes on with them, each one copied by then there already. The
+    // record replaced whole - a stop while it is written leaves the one before, not an empty one read as none left)
+    auto mark = [&](const std::string& list) {
+        if (list.empty()) return SDL_RemovePath(pending.c_str()) || !isFile(pending);
+        return crstorage::replaceFile(pending, list);
+    };
+    if (!mark(todo)) return false;
+    int copied = 0;
+    std::string failed;
+    for (size_t at = 0, e; (e = todo.find('\n', at)) != std::string::npos; at = e + 1) {
+        const std::string n = todo.substr(at, e - at);
+        const std::string part = to + n + ".part"; // (copied beside it, then renamed: no half-copied file taken for a whole one)
+        if (SDL_CopyFile((from + n).c_str(), part.c_str()) && SDL_RenamePath(part.c_str(), (to + n).c_str())) ++copied;
+        else failed += n + "\n", SDL_RemovePath(part.c_str());
+    }
     if (copied) gNote += std::to_string(copied) + " file(s) copied from the earlier per-user install " + from + " (left there too)\n";
+    return failed == todo || mark(failed);
 }
 
 // user/ beside the program: the program's folder (an AppImage's: the folder holding it; macOS: the one holding the .app)
@@ -236,9 +280,14 @@ std::string resolveSaveDir() {
     beside = false;
 #endif
     const bool want = gChoice == UserDirChoice::Portable || beside || isDir(p);
+    const bool existed = isDir(p);
     if (want && !p.empty() && writable(p)) {
-        copyEarlierSaves(p);
-        return gKind = "portable", p;
+        if (copyEarlierSaves(p)) return gKind = "portable", p;
+        // (the copy of the earlier saves couldn't be recorded: this start on the per-user folder, which has them; a
+        // user/ this start made goes again - empty, it is all that SDL_RemovePath takes -, so the next is a first start)
+        gNote += p + ": the copy of the earlier per-user saves couldn't be recorded - the per-user folder instead\n";
+        if (!existed) SDL_RemovePath(p.c_str());
+        return gKind = "per-user", perUserDir();
     }
     if (gChoice == UserDirChoice::Portable) gNote += p + " can't be written - the per-user folder instead\n";
     return gKind = "per-user", perUserDir();

@@ -48,6 +48,13 @@
 
 namespace {
 
+// A folder argument with its trailing slash ("" - an empty argument - the current folder, not dirArg[-1])
+std::string withSlash(const char* dir) {
+    std::string s = *dir ? dir : ".";
+    if (s.back() != '/') s += '/';
+    return s;
+}
+
 int mctInfo(int argc, char** argv) {
     for (int i = 2; i < argc; ++i) {
         std::vector<uint8_t> data;
@@ -111,7 +118,7 @@ int check(const char* dir) {
 
 struct ModelCheck {
     bool verbose = false;
-    int packages = 0, failed = 0, notModels = 0, meshes = 0, triangles = 0, skinned = 0;
+    int packages = 0, failed = 0, unreadable = 0, notModels = 0, meshes = 0, triangles = 0, skinned = 0;
     int unsupportedPrims = 0, unpairedSkins = 0, vbIbMismatch = 0;
     int texById = 0, texByIndex = 0, texMissing = 0, untextured = 0;
 };
@@ -121,7 +128,11 @@ SDL_EnumerationResult SDLCALL checkModel(void* user, const char* dirname, const 
     const size_t len = std::strlen(fname);
     if (len < 4 || SDL_strcasecmp(fname + len - 4, ".bin") != 0) return SDL_ENUM_CONTINUE;
     std::vector<uint8_t> data;
-    if (!cr::readFile(std::string(dirname) + fname, data)) return SDL_ENUM_CONTINUE;
+    if (!cr::readFile(std::string(dirname) + fname, data)) { // (a failure, not skipped: the scan's result counts it -
+        ++st->unreadable;                                    // apart from the packages, whose parsed are packages - failed)
+        std::printf("FAIL %s: unreadable\n", fname);
+        return SDL_ENUM_CONTINUE;
+    }
     if (!cr::isModelPackage(data)) {
         ++st->notModels;
         return SDL_ENUM_CONTINUE;
@@ -165,13 +176,16 @@ int effects(const char* dir) {
     if (!cr::readFile(std::string(dir) + "/eff.bin", f) || f.size() < 8) { std::fprintf(stderr, "no eff.bin\n"); return 1; }
     uint32_t first = 0;
     std::memcpy(&first, f.data(), 4);
+    // (the index: whole 8-byte entries inside the file; a damaged first offset can't send the reads past it)
+    if (first < 8 || first % 8 || first > f.size()) { std::fprintf(stderr, "eff.bin: bad index (%u bytes)\n", first); return 1; }
     const int n = int(first / 8);
     int bad = 0;
     for (int i = 0; i < n; ++i) {
         uint32_t off = 0, size = 0;
         std::memcpy(&off, &f[size_t(i) * 8], 4);
         std::memcpy(&size, &f[size_t(i) * 8 + 4], 4);
-        if (size == 0 || off + size > f.size()) { std::printf("effect %2d: empty\n", i); continue; }
+        if (size == 0) { std::printf("effect %2d: empty\n", i); continue; }
+        if (off > f.size() || size > f.size() - off) { std::printf("effect %2d: outside eff.bin\n", i); ++bad; continue; }
         std::vector<uint8_t> blob(f.begin() + off, f.begin() + off + size);
         cr::Model m;
         std::string err;
@@ -247,7 +261,10 @@ SDL_EnumerationResult SDLCALL matAnimModel(void* user, const char* dirname, cons
 }
 int matanim(const char* dir) {
     MatAnim st;
-    SDL_EnumerateDirectory(dir, matAnimModel, &st);
+    if (!SDL_EnumerateDirectory(dir, matAnimModel, &st)) {
+        std::fprintf(stderr, "cannot list %s: %s\n", dir, SDL_GetError());
+        return 1;
+    }
     std::printf("packages %d: %d with material actions (%d colour, %d texture motion), %d with visibility tracks, %d with lights\n",
                 st.packages, st.withRef, st.colour, st.uv, st.visModels, st.lightModels);
     for (const auto& [k, n] : st.lightKinds)
@@ -283,7 +300,7 @@ int visdump(const char* path) {
 // propuse <dataHD>: which areas' NPC rows use the effect props (models 99..118, 158..196) and on
 // which maps they stand
 int propuse(const char* dirArg) {
-    const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
+    const std::string dir = withSlash(dirArg);
     for (int area = 0; area < cr::kNumAreas; ++area) {
         cr::EventFile ef;
         if (!ef.load(dir, area)) continue;
@@ -326,7 +343,7 @@ int gNativeScript = -1;
 // natives <dataHD>: every script of every area run once from a new game; the native calls (op 15)
 // met, by id, with how many places in the scripts call them
 int natives(const char* dirArg) {
-    const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
+    const std::string dir = withSlash(dirArg);
     std::map<int, std::set<std::pair<int, size_t>>> sites;
     for (int area = 0; area < cr::kNumAreas; ++area) {
         cr::EventFile ef;
@@ -368,7 +385,7 @@ int natives(const char* dirArg) {
 // flags that let them - every script and EvrStart entry run with random flags (seeded, env
 // CR_TRIALS per start, default 200), printing the flags read on the first run that gets there
 int npcLoads(const char* dirArg) {
-    const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
+    const std::string dir = withSlash(dirArg);
     const char* trialsEnv = std::getenv("CR_TRIALS");
     const int trials = trialsEnv ? std::atoi(trialsEnv) : 200;
     uint32_t seed = 12345;
@@ -443,7 +460,7 @@ int npcLoads(const char* dirArg) {
 
 // music <dataHD>: every track decoded whole - frames and a hash of the PCM (system vs bundled FAAD2)
 int music(const char* dirArg) {
-    const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
+    const std::string dir = withSlash(dirArg);
     int ok = 0;
     const int only = std::getenv("CR_MUSIC_TRACK") ? std::atoi(std::getenv("CR_MUSIC_TRACK")) : -1;
     for (int t = 0; t < cr::kBgmTracks; ++t) {
@@ -468,14 +485,14 @@ int models(const char* dir, bool verbose) {
         std::fprintf(stderr, "cannot list %s: %s\n", dir, SDL_GetError());
         return 1;
     }
-    std::printf("model packages: %d parsed, %d failed (%d other .bin files)\n", st.packages - st.failed,
-                st.failed, st.notModels);
+    std::printf("model packages: %d parsed, %d failed (%d other .bin files, %d unreadable)\n", st.packages - st.failed,
+                st.failed, st.notModels, st.unreadable);
     std::printf("meshes: %d (%d skinned), triangles: %d, unsupported index buffers: %d, unpaired skins: %d, "
                 "packages with vb/ib count mismatch: %d\n",
                 st.meshes, st.skinned, st.triangles, st.unsupportedPrims, st.unpairedSkins, st.vbIbMismatch);
     std::printf("mesh textures: %d by id, %d by package index, %d unresolved, %d untextured\n", st.texById,
                 st.texByIndex, st.texMissing, st.untextured);
-    return st.failed ? 1 : 0;
+    return st.failed || st.unreadable ? 1 : 0;
 }
 
 struct AnimCheck {
@@ -530,7 +547,7 @@ int anims(const char* dir, const char* only) {
     AnimCheck st;
     st.dir = dir;
     if (!SDL_EnumerateDirectory(dir, listAnimInputs, &st)) return 1;
-    const std::string base = std::string(dir) + (dir[std::strlen(dir) - 1] == '/' ? "" : "/");
+    const std::string base = withSlash(dir);
 
     int files = 0, fileFail = 0, actions = 0;
     for (const auto& f : st.mcaFiles) {
@@ -631,7 +648,7 @@ SDL_EnumerationResult SDLCALL checkMap(void* user, const char* dirname, const ch
 int events(const char* dirArg, bool verbose) {
     const char* langEnv = SDL_getenv("CR_LANGUAGE"); // text language to decode (default English)
     const int lang = langEnv ? SDL_atoi(langEnv) : 1;
-    const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
+    const std::string dir = withSlash(dirArg);
     int triggers = 0, warps = 0, noWarp = 0, errors = 0, badTarget = 0, scripts = 0, scriptErrors = 0;
     int msgRefs = 0, msgOk = 0, msgSystem = 0, msgSystemOk = 0, msgPages = 0, maxLines = 0, longest = 0, unknown = 0;
     cr::SystemText sys;
@@ -709,10 +726,11 @@ int events(const char* dirArg, bool verbose) {
 // crtool trace <dataHD> <area> <script> [map]: the address of every instruction a script runs
 // from a new-game state (instant mode), one per line - join with tools/evt.py's listing.
 int trace(const char* dirArg, int area, int script, int map) {
-    const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
+    const std::string dir = withSlash(dirArg);
     cr::EventFile ef;
     std::string err;
     if (!ef.load(dir, area, &err)) { std::printf("%s\n", err.c_str()); return 1; }
+    if (!ef.scriptEntry(script)) { std::printf("area %d has no script %d\n", area, script); return 1; }
     cr::setEventTrace([](size_t pc, int op) { std::printf("%zx %d\n", pc, op); });
     cr::GameState gs;
     cr::EventResult r;
@@ -735,7 +753,7 @@ int trace(const char* dirArg, int area, int script, int map) {
 // from a new-game state after the area's script 0.
 // puzzles <dataHD>: each puzzle stage's record and the NPCs that become its objects (cell, bits)
 int puzzles(const char* dirArg) {
-    const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
+    const std::string dir = withSlash(dirArg);
     cr::EventFile ef;
     if (!ef.load(dir, cr::kPuzzleArea)) { std::fprintf(stderr, "no puzzle area\n"); return 1; }
     for (int s = 0; s < cr::kPuzzleStages; ++s) {
@@ -759,7 +777,7 @@ int puzzles(const char* dirArg) {
 }
 
 int npcs(const char* dirArg, int area, int map) {
-    const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
+    const std::string dir = withSlash(dirArg);
     cr::EventFile ef;
     std::string err;
     if (!ef.load(dir, area, &err)) { std::printf("%s\n", err.c_str()); return 1; }
@@ -798,10 +816,13 @@ int obb(int argc, char** argv) {
             return 0;
         }
         std::set<std::string> ipad;
-        SDL_EnumerateDirectory(argv[5], [](void* u, const char*, const char* f) {
+        if (!SDL_EnumerateDirectory(argv[5], [](void* u, const char*, const char* f) {
             static_cast<std::set<std::string>*>(u)->insert(f);
             return SDL_ENUM_CONTINUE;
-        }, &ipad);
+        }, &ipad)) {
+            std::fprintf(stderr, "cannot list %s: %s\n", argv[5], SDL_GetError());
+            return 1;
+        }
         int onlyIpad = 0, onlyObb = 0;
         for (const std::string& n : ipad)
             if (!obbNames.count(n)) std::printf("iPad only: %s\n", n.c_str()), ++onlyIpad;
@@ -851,7 +872,7 @@ int vita(const char* psarcPath, const char* ipadArg) {
     cr::PsarcArchive a;
     std::string err;
     if (!a.open(psarcPath, &err)) { std::printf("%s\n", err.c_str()); return 1; }
-    const std::string ipad = ipadArg ? std::string(ipadArg) + (ipadArg[std::strlen(ipadArg) - 1] == '/' ? "" : "/") : "";
+    const std::string ipad = ipadArg ? withSlash(ipadArg) : "";
     std::vector<uint8_t> f, m;
     int ok = 0, failed = 0, compared = 0, close = 0;
     std::map<std::string, int> whyFailed;
@@ -895,7 +916,7 @@ int maps(const char* dir) {
 
 // Every map's encounter table against the monster table, groups, formations and data files.
 int battle(const char* dirArg, bool verbose) {
-    const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
+    const std::string dir = withSlash(dirArg);
     cr::BattleData bd;
     if (!bd.load(dir)) { std::printf("sys.evt: no battle data\n"); return 1; }
     int used = 0;
@@ -951,7 +972,7 @@ int battle(const char* dirArg, bool verbose) {
 
 // crtool evtmsg <dir> <area> <language> <id>...: an area script's messages - lines, voices, pauses
 int evtmsg(const char* dirArg, int area, int lang, int argc, char** argv) {
-    const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
+    const std::string dir = withSlash(dirArg);
     cr::EventFile f;
     std::string err;
     if (!f.load(dir, area, &err)) { std::printf("%s\n", err.c_str()); return 1; }
@@ -970,7 +991,7 @@ int evtmsg(const char* dirArg, int area, int lang, int argc, char** argv) {
 
 // System text lines (ids >= 51000) for UI labels: crtool sysmsg <dataHD> <language> <id>...
 int sysmsg(const char* dirArg, int lang, int argc, char** argv) {
-    const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
+    const std::string dir = withSlash(dirArg);
     cr::SystemText sys;
     if (!sys.load(dir)) return 1;
     for (int i = 0; i < argc; ++i) {
@@ -994,8 +1015,7 @@ int sysmsg(const char* dirArg, int lang, int argc, char** argv) {
 // (or the .glb given, e.g. Blender's re-export) loaded back as its replacement, then both skinned in
 // every motion (start, middle, end): each replacement vertex against the original's nearest at rest
 int gltfcheck(const char* dirArg, const char* name, const char* glb) {
-    std::string dir = dirArg;
-    if (dir.back() != '/') dir += '/';
+    const std::string dir = withSlash(dirArg);
     std::vector<uint8_t> data;
     cr::Model m;
     std::string err;
@@ -1022,8 +1042,9 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
                         m.meshes[i].boneNodes.size(), m.skeleton.nodes.size());
     cr::Model r = m;
     cr::GltfImportStats is;
-    if (!cr::applyGltfReplacement(r, path, &err, &is)) { std::fprintf(stderr, "import: %s\n", err.c_str()); return 1; }
-    if (!glb) SDL_RemovePath(path.c_str());
+    const bool imported = cr::applyGltfReplacement(r, path, &err, &is);
+    if (!glb) SDL_RemovePath(path.c_str()); // (ours, failed import or not)
+    if (!imported) { std::fprintf(stderr, "import: %s\n", err.c_str()); return 1; }
     std::printf("replacement: %d meshes, %d vertices, %d triangles, %d pictures of its own, %d joints off the skeleton\n", is.meshes,
                 is.vertices, is.triangles, is.newTextures, is.unmatchedJoints);
     auto skinAll = [](const cr::Model& mod, const cr::Action* a, float t, std::vector<float>& pts, std::vector<float>* uvs) {
@@ -1046,6 +1067,7 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
         for (int c = 0; c < 3; ++c) lo[c] = std::min(lo[c], a0[k + c]), hi[c] = std::max(hi[c], a0[k + c]);
     const float size = std::max({hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-6f});
     const size_t na = a0.size() / 3, nb = b0.size() / 3;
+    if (na == 0) { std::fprintf(stderr, "the original has no vertices to compare with\n"); return 1; } // (a package without meshes loads)
     std::vector<size_t> match(nb);
     double restWorst = 0;
     bool same = na == nb; // (the bridge's own round trip keeps the order: vertex by vertex)
@@ -1056,6 +1078,7 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
         same = std::sqrt(d) < 1e-4 * size;
         restWorst = std::max(restWorst, std::sqrt(d));
     }
+    if (!same) restWorst = 0; // (not in the same order: the nearest partners' distances alone, not the attempt's)
     for (size_t i = 0; i < nb && !same; ++i) {
         double best = 1e30;
         for (size_t j = 0; j < na; ++j) {
@@ -1065,7 +1088,9 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
                 d += 1e-3 * (double(ub[i * 2] - ua[j * 2]) * (ub[i * 2] - ua[j * 2]) + double(ub[i * 2 + 1] - ua[j * 2 + 1]) * (ub[i * 2 + 1] - ua[j * 2 + 1]));
             if (d < best) best = d, match[i] = j;
         }
-        restWorst = std::max(restWorst, std::sqrt(best));
+        double d = 0; // (the position's own error: the UV term only picks the partner)
+        for (int c = 0; c < 3; ++c) d += double(b0[i * 3 + c] - a0[match[i] * 3 + c]) * (b0[i * 3 + c] - a0[match[i] * 3 + c]);
+        restWorst = std::max(restWorst, std::sqrt(d));
     }
     double worst = 0;
     std::string worstAt = "rest";
@@ -1082,18 +1107,20 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
         }
     std::printf("size %.2f: at rest the replacement lies within %.5f (%.4f%%) of the original; in %zu motions within %.5f (%.4f%%, %s)\n",
                 size, restWorst, 100 * restWorst / size, acts.size(), worst, 100 * worst / size, worstAt.c_str());
-    return worst / size < 1e-3 ? 0 : 2;
+    return std::max(worst, restWorst) / size < 1e-3 ? 0 : 2; // (the rest pose too: a model with no motions has only it)
 }
 
 int smooth(const char* dirArg, int level) {
-    std::string dir = dirArg;
-    if (dir.back() != '/') dir += '/';
+    const std::string dir = withSlash(dirArg);
     std::vector<std::string> files;
-    SDL_EnumerateDirectory(dir.c_str(), [](void* u, const char*, const char* f) {
+    if (!SDL_EnumerateDirectory(dir.c_str(), [](void* u, const char*, const char* f) {
         const size_t n = std::strlen(f);
         if (n > 4 && SDL_strcasecmp(f + n - 4, ".bin") == 0) static_cast<std::vector<std::string>*>(u)->push_back(f);
         return SDL_ENUM_CONTINUE;
-    }, &files);
+    }, &files)) {
+        std::fprintf(stderr, "cannot list %s: %s\n", dir.c_str(), SDL_GetError());
+        return 1;
+    }
     std::sort(files.begin(), files.end());
     int models = 0, problems = 0;
     long before = 0, after = 0, openBefore = 0, openAfter = 0;
@@ -1221,6 +1248,7 @@ int vitaAudio(const char* folder, const char* data220) {
                 clips.push_back({v[0], v[1]});
             }
         }
+        if (data220 && clips.empty()) { std::printf("%s: no clips in 2.2.0's %s.bin\n", banks[b], banks[b]); ++problems; }
         const std::vector<std::string> names = a.names();
         int ok = 0, lengthOff = 0;
         double vitaSq = 0, iosSq = 0, seconds = 0;
@@ -1236,10 +1264,13 @@ int vitaAudio(const char* folder, const char* data220) {
                 if (std::fabs(vs - is) > 0.05) ++lengthOff;
                 if (i % 7 == 0 && clips[i].second >= 2 && uint64_t(clips[i].first) + clips[i].second <= table.size()) {
                     for (int16_t s : pcm) vitaSq += double(s) * s / double(pcm.size());
-                    const int16_t* q = reinterpret_cast<const int16_t*>(&table[clips[i].first]);
+                    const uint8_t* q = &table[clips[i].first]; // (little-endian 16-bit, at any alignment)
                     const size_t n = clips[i].second / 2;
                     double sq = 0;
-                    for (size_t k = 0; k < n; ++k) sq += double(q[k]) * q[k];
+                    for (size_t k = 0; k < n; ++k) {
+                        const double v = int16_t(uint16_t(q[2 * k] | q[2 * k + 1] << 8));
+                        sq += v * v;
+                    }
                     iosSq += sq / double(n);
                 }
             }
@@ -1339,7 +1370,7 @@ int vitaSfx(const char* folder, const char* ios) {
                         v.rate, v.channels, nb, best);
     }
     std::printf("against sndeff.bin: %d of %d alike (lowest correlation %.3f, sound %d)\n", same, compared, worst, worstAt);
-    return same == compared ? 0 : 1;
+    return compared && same == compared ? 0 : 1; // (none compared: nothing shown alike)
 }
 
 int main(int argc, char** argv) {

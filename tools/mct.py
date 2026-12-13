@@ -142,12 +142,14 @@ def decode_pvrtc4(buf, w, h):
                                     _expand(((c >> 1) & 15) << 1 | ((c >> 4) & 1), 5),
                                     np.full(c.shape, 255, np.uint8)], -1),
                 lambda c: np.stack([_expand((c >> 8) & 15, 4), _expand((c >> 4) & 15, 4),
-                                    _expand((c >> 1) & 7, 3), _expand((c >> 12) & 7, 3)], -1))
+                                    _expand((c >> 1) & 7, 3), _expand(((c >> 12) & 7) << 1, 4)], -1))
     cb = colour(col, 31,
                 lambda c: np.stack([_expand((c >> 26) & 31, 5), _expand((c >> 21) & 31, 5),
                                     _expand((c >> 16) & 31, 5), np.full(c.shape, 255, np.uint8)], -1),
                 lambda c: np.stack([_expand((c >> 24) & 15, 4), _expand((c >> 20) & 15, 4),
-                                    _expand((c >> 16) & 15, 4), _expand((c >> 28) & 7, 3)], -1))
+                                    _expand((c >> 16) & 15, 4), _expand(((c >> 28) & 7) << 1, 4)], -1))
+    # (a translucent colour's 3-bit alpha is the top of a 4-bit one, its low bit 0 - PVRTC's own
+    # decoder: at most 0xE, 238, never opaque)
 
     # Bilinearly upscale the A/B images; block colours sit at block centres (offset 2px)
     ys, xs = np.mgrid[0:h, 0:w]

@@ -31,7 +31,7 @@ int main() {
     if (!cr::makeGlyphOutline(glyph, 2, edge)) return fail("outline generation failed") ? 0 : 1;
     if (edge.width != glyph.width || edge.height != glyph.height) return fail("outline dimensions changed") ? 0 : 1;
     if (alphaAt(edge, 3, 3) != 0) return fail("outline filled the glyph interior") ? 0 : 1;
-    if (alphaAt(edge, 4, 3) != 127) return fail("antialiased edge coverage was not preserved") ? 0 : 1;
+    if (alphaAt(edge, 4, 3) != 255) return fail("the outline under an antialiased face pixel lets the background through") ? 0 : 1;
     if (alphaAt(edge, 5, 3) != 255) return fail("outline did not reach the requested radius") ? 0 : 1;
     if (alphaAt(edge, 5, 5) != 0) return fail("outline exceeded its circular radius") ? 0 : 1;
     // The antialiased source pixel at (4, 3) is exactly two pixels from (6, 3),

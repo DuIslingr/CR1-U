@@ -355,13 +355,17 @@ void followPlayerScroll(App& app, float dt) {
     if (app.puzzle.stage >= 0 && app.puzzle.scroll.state == 1) return; // (ScrollCamera's: FieldCamera + 0 cleared, the view held where it was taken)
     app.scroll.scripted = false;
     const cr::Vec3 head = shownWalker(app).pos + cr::Vec3{0, 7.0f + float(app.stageCam.lookHeight), 0};
-    float vx, vy;
+    float vx = 0, vy = 0;
     const float rate = dt <= 0 || !app.scroll.followed ? 1.0f : 1.0f - std::pow(0.7f, dt * float(kFramesPerSecond));
-    if (fieldViewPoint(app, head, vx, vy)) scrollFieldTo(app, vx, vy, rate), app.scroll.followed = true;
-    if (SDL_getenv("CR_SCROLL_DEBUG"))
-        std::printf("scroll: head view (%.0f, %.0f) of %.0f x %.0f, rect %d %d %d %d -> offset (%.0f, %.0f)\n", vx, vy,
-                    fieldViewW(app), fieldViewH(app), app.stageCam.rect[0], app.stageCam.rect[1], app.stageCam.rect[2],
-                    app.stageCam.rect[3], app.scroll.offX, app.scroll.offY);
+    const bool seen = fieldViewPoint(app, head, vx, vy); // (false: the head on or behind the camera - vx / vy unset)
+    if (seen) scrollFieldTo(app, vx, vy, rate), app.scroll.followed = true;
+    if (SDL_getenv("CR_SCROLL_DEBUG")) {
+        if (!seen) std::printf("scroll: head not projected (on or behind the camera), offset kept (%.0f, %.0f)\n", app.scroll.offX, app.scroll.offY);
+        else
+            std::printf("scroll: head view (%.0f, %.0f) of %.0f x %.0f, rect %d %d %d %d -> offset (%.0f, %.0f)\n", vx, vy,
+                        fieldViewW(app), fieldViewH(app), app.stageCam.rect[0], app.stageCam.rect[1], app.stageCam.rect[2],
+                        app.stageCam.rect[3], app.scroll.offX, app.scroll.offY);
+    }
 }
 
 // ScrollAutoCtl, once a 20 Hz step with the camera free: the slide
@@ -612,12 +616,13 @@ void applyVideo(App& app) {
 #else
     constexpr bool kPhone = false;
 #endif
+    bool sized = false; // (a window's size asked for: a phone's, and a failed ask, have none to wait for)
     if (v.display == 0 && !kPhone) {
         SDL_SetWindowFullscreen(app.window, false);
         // The size in pixels: the window's in points, so divide by the display's density
         const float density = std::max(SDL_GetWindowPixelDensity(app.window), 0.25f);
-        if (!SDL_SetWindowSize(app.window, int(v.width / density + 0.5f), int(v.height / density + 0.5f)))
-            SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "window size %dx%d: %s", v.width, v.height, SDL_GetError());
+        sized = SDL_SetWindowSize(app.window, int(v.width / density + 0.5f), int(v.height / density + 0.5f));
+        if (!sized) SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "window size %dx%d: %s", v.width, v.height, SDL_GetError());
     } else {
         SDL_DisplayMode mode{};
         const bool exact = v.display == 1 &&
@@ -630,7 +635,7 @@ void applyVideo(App& app) {
     applyOrientation(app);
     // The window manager applies the size when it gets to it: wait for it (up to a second) so the
     // next frame, and captures, have it
-    for (int i = 0; i < 50 && v.display == 0; ++i) {
+    for (int i = 0; i < 50 && sized; ++i) {
         SDL_PumpEvents();
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(app.window, &pw, &ph);
@@ -803,11 +808,40 @@ std::string sysLabel(const App& app, int id, const char* fallback) {
 void saveImportAnswer(App& app, bool yes) {
     const bool finished = app.saveImport.state == vitaimport::Session::Result && app.saveImport.succeeded;
     const bool installing = app.saveImport.state == vitaimport::Session::Confirm && yes;
+    // (the files the import is to replace, as they are now - or that there is none -: put back should data.dat not be
+    // made from it, so a failed import leaves the earlier save and its resume point in use, not the import's resume.dat
+    // offered at Start over the earlier save. One there that can't be read isn't put back - the import's own copy of it
+    // in vita-backup-<n>/, its install couldn't copy it either)
+    struct Before { std::string path, text; bool had; };
+    std::vector<Before> before;
+    bool unread = false;
+    if (installing)
+        for (const auto& f : app.saveImport.plan.files) {
+            const std::string path = savePath(app, f.first.c_str());
+            size_t n = 0;
+            if (void* b = SDL_LoadFile(path.c_str(), &n)) before.push_back({path, std::string(static_cast<const char*>(b), n), true}), SDL_free(b);
+            else if (!SDL_GetPathInfo(path.c_str(), nullptr)) before.push_back({path, std::string(), false});
+            else unread = true;
+        }
     app.saveImport.answer(yes, app.saveDirOverride.empty() ? cr::saveDir() : app.saveDirOverride);
     if (installing && app.saveImport.succeeded) { // (the per-pair files it wrote: the one data.dat made from them)
         std::vector<std::string> names;
         for (const auto& f : app.saveImport.plan.files) names.push_back(f.first);
-        foldVitaImport(app, names);
+        // (the per-pair files are in place, but the save the game loads is data.dat: without it made anew from them the
+        // import isn't in play - its files taken back, said so, and the title not restarted as if it were)
+        if (!foldVitaImport(app, names)) {
+            SDL_Log("Vita import: data.dat couldn't be made from the imported saves; the files it replaced put back");
+            bool restored = !unread;
+            for (const Before& b : before)
+                if (b.had ? !crstorage::replaceFile(b.path, b.text) : !SDL_RemovePath(b.path.c_str()) && SDL_GetPathInfo(b.path.c_str(), nullptr)) {
+                    SDL_Log("Vita import: %s couldn't be put back (%s)", b.path.c_str(), SDL_GetError());
+                    restored = false;
+                }
+            app.saveImport.succeeded = false;
+            app.saveImport.message = restored
+                ? uitext::tr("The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again.")
+                : uitext::tr("The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder.");
+        }
     }
     if (finished) {
         app.optionsOpen = false;
@@ -1262,25 +1296,57 @@ void optionsScrollBy(App& app, int rows) {
     if (app.optionsRow != kOptionsBackRow && n > 0)
         app.optionsRow = std::clamp(app.optionsRow, app.optionsScroll, std::min(n, app.optionsScroll + kOptVisible) - 1);
 }
-// Text in lines no wider than `width` (at most `most`), by words
+// Text in lines no wider than `width` (at most `most`), by words. A word in Chinese, Japanese or Korean script that
+// doesn't fit - Chinese and Japanese are written without spaces: a sentence is one - goes by its characters (none
+// that closes a phrase, 、。」 and the like, starting a line: kept at the end of the one before)
 std::vector<std::string> wrapText(cr::MenuPainter& m, const std::string& s, float width, float size, int most) {
     std::vector<std::string> lines(1);
+    auto newLine = [&](const std::string& first) {
+        if (int(lines.size()) == most) {
+            lines.back() += "...";
+            return false;
+        }
+        lines.push_back(first);
+        return true;
+    };
+    auto charAt = [](const std::string& w, size_t i, uint32_t& cp) { // (UTF-8: its length; cp its code point)
+        const unsigned char b = static_cast<unsigned char>(w[i]);
+        const size_t n = b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1;
+        if (i + n > w.size()) return cp = b, size_t(1);
+        cp = n == 1 ? b : b & (0x7f >> n);
+        for (size_t k = 1; k < n; ++k) cp = cp << 6 | (static_cast<unsigned char>(w[i + k]) & 0x3f);
+        return n;
+    };
+    auto wide = [&](const std::string& w) { // (any CJK, kana, Hangul or full-width character: U+2E80 on)
+        uint32_t cp = 0;
+        for (size_t i = 0; i < w.size();)
+            if (i += charAt(w, i, cp), cp >= 0x2e80) return true;
+        return false;
+    };
     size_t at = 0;
     while (at < s.size()) {
         size_t end = s.find(' ', at);
         if (end == std::string::npos) end = s.size();
         const std::string word = s.substr(at, end - at);
-        const std::string tried = lines.back().empty() ? word : lines.back() + " " + word;
-        if (!lines.back().empty() && m.textWidth(tried, size) > width) {
-            if (int(lines.size()) == most) {
-                lines.back() += "...";
-                return lines;
-            }
-            lines.push_back(word);
-        } else {
-            lines.back() = tried;
-        }
         at = end + 1;
+        const std::string tried = lines.back().empty() ? word : lines.back() + " " + word;
+        if (m.textWidth(tried, size) <= width || (lines.back().empty() && !wide(word))) {
+            lines.back() = tried;
+        } else if (!wide(word)) {
+            if (!newLine(word)) return lines;
+        } else {
+            std::string gap = lines.back().empty() ? "" : " ";
+            uint32_t cp = 0;
+            for (size_t i = 0, n; i < word.size(); i += n) {
+                n = charAt(word, i, cp);
+                const std::string c = word.substr(i, n);
+                static const std::string kCloses = "、。，．！？：；・ー…）」』】〕〉》";
+                const bool closes = c.size() > 1 && kCloses.find(c) != std::string::npos;
+                if (lines.back().empty() || closes || m.textWidth(lines.back() + gap + c, size) <= width) lines.back() += gap + c;
+                else if (!newLine(c)) return lines;
+                gap.clear();
+            }
+        }
     }
     return lines;
 }
@@ -1621,10 +1687,40 @@ void resetAnswer(App& app, bool yes, bool cancelled) {
     app.resetAsk = 0;
     // (No: 2.2.0's 2; the Vita's OptionPrc 10 plays 3 for its No - the × is the pad's way there)
     if (!yes) { menuSound(app, cancelled ? se::kBack : se::kChoose); return; }
+    // (a save that won't go - read-only, locked -: said, the progress in play kept and Reset Data there to try again; the
+    // original took no notice, and the next start read the one left - resume.dat's bonus flags. One already gone counts as gone)
+    std::string left;
+    std::vector<std::string> saves;
+    // (first the copy of an earlier per-user install's saves - platform/paths.cpp copyEarlierSaves - ended for good:
+    // settings.ini written there if it isn't - a folder with it is past its first start -, then .copying-earlier, the
+    // copy still under way, gone. Else the next start takes the folder the saves are removed from here for a first
+    // start's, or those saves for ones not copied yet, and copies them back. Not ended, none removed)
+    const std::string settings = savePath(app, "settings.ini");
+    if (app.persist && !SDL_GetPathInfo(settings.c_str(), nullptr) && !crstorage::replaceFile(settings, settingsText(app))) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Reset Data: %s can't be written", settings.c_str());
+        left += "\n" + settings;
+    } else {
+        saves.push_back(savePath(app, ".copying-earlier"));
+        for (int pair = 1; pair <= 4; ++pair) saves.push_back(slotPath(app, pair));
+        saves.push_back(dataPath(app));
+        saves.push_back(savePath(app, "resume.dat"));
+    }
+    for (const std::string& f : saves) {
+        std::error_code why; // (gone: removed, or none there - not one that can't even be looked at)
+        if (SDL_RemovePath(f.c_str()) || (!std::filesystem::exists(std::filesystem::u8path(f), why) && !why)) continue;
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Reset Data: %s: %s", f.c_str(), why ? why.message().c_str() : SDL_GetError());
+        left += "\n" + f;
+        if (f == saves.front()) break;
+    }
+    if (!left.empty()) {
+        menuSound(app, se::kBuzzer);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chaos Rings",
+                                 ("Reset Data couldn't delete or write these files:" + left +
+                                  "\n\nThe game in play was kept. Check they can be written, then choose Reset Data again.").c_str(),
+                                 app.window);
+        return;
+    }
     menuSound(app, 13); // (0x9e on Omega's numbering)
-    for (int pair = 1; pair <= 4; ++pair) SDL_RemovePath(slotPath(app, pair).c_str());
-    SDL_RemovePath(dataPath(app).c_str());
-    SDL_RemovePath(savePath(app, "resume.dat").c_str());
     app.game = cr::GameState();
     cr::giveDataItems(app.game); // (prty_init_all: 0xc4fd0's items)
     app.playSeconds = 0; // (prty_init_all: the play time is in the block it clears)
@@ -2710,7 +2806,14 @@ void loseToArk(App& app) {
     w.pos[0] = -140, w.pos[1] = -1, w.pos[2] = 25;
     w.angleDegrees = 180;
     cr::addOz(app.game, -(app.game.oz * 20 / 100));
-    performWarp(app, w, -1);
+    // (the Ark's field missing or unreadable - performWarp refuses it and the field in play stays -: no area
+    // script 0 queued against that field; a warp there without a leader is false yet arrived, the map and area its)
+    if (!performWarp(app, w, -1) && (app.mapNumber != w.map || app.area != w.area)) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "lost battle: the Ark (map %d, %s) didn't load; staying on map %d", w.map,
+                     cr::kMapCollisionFile[w.map], app.mapNumber);
+        app.lastEvent = "lost: the Ark didn't load";
+        return;
+    }
     // _btl_lose (2.2.0 0xb6f8) stores the load flags as 0x27: bit 1 runs the area's script 0
     // (fldread_evt_init2), bit 3 clear - no room entry script (EvrStart 5)
     app.pendingEntry = App::Entry::Area;
@@ -2953,6 +3056,8 @@ void drawFrame(App& app, bool present) {
             animateModel(app, dt);
             animateNpcs(app, dt);
             updatePlayer(app, dt, std::atan2(eye.x - tgt.x, eye.z - tgt.z));
+        } else if (!app.havePlayer) {
+            updatePlayer(app, dt, 0); // (no leader, no camera: its Options' Return to Title count alone, as with one)
         }
         // The stage view on screen (vx, vy, vw, vh)
         float vx, vy, vw, vh;

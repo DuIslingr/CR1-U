@@ -23,13 +23,17 @@ void appendUtf8(std::string& s, uint32_t c) {
 uint32_t nextUtf8(const std::string& s, size_t& i) {
     const uint8_t b = uint8_t(s[i++]);
     if (b < 0x80) return b;
-    const int extra = b >= 0xF0 ? 3 : b >= 0xE0 ? 2 : b >= 0xC0 ? 1 : -1;
+    // (C0 / C1 can only start an overlong form, F5..FF nothing)
+    const int extra = b >= 0xF5 ? -1 : b >= 0xF0 ? 3 : b >= 0xE0 ? 2 : b >= 0xC2 ? 1 : -1;
     if (extra < 0) return 0xFFFD;
     uint32_t c = b & (0x3F >> extra);
     for (int k = 0; k < extra; ++k) {
         if (i >= s.size() || (uint8_t(s[i]) & 0xC0) != 0x80) return 0xFFFD;
         c = c << 6 | (uint8_t(s[i++]) & 0x3F);
     }
+    // an overlong form (E0 80 80: a NUL that would cut the line short), a surrogate or past U+10FFFF
+    static const uint32_t kLeast[4] = {0, 0x80, 0x800, 0x10000};
+    if (c < kLeast[extra] || (c >= 0xD800 && c < 0xE000) || c > 0x10FFFF) return 0xFFFD;
     return c;
 }
 

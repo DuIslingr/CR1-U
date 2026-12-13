@@ -68,6 +68,19 @@ bool runSetup(const SetupGame& game, const std::string& folder, const std::strin
 bool importCopy(const SetupGame& game, const std::string& picked, const std::string& folder, SetupResult& out, std::string& why,
                 bool& notACopy, const std::function<void(const std::string&, double)>& progress);
 
+// A setup cut short - cancelled, the program stopped, the PC turned off - put right in `folder` (a game folder, or the
+// profile folder a setup copied into), before its copy is looked for: its picks copied into .picked/ gone; in its ios/,
+// android/, vita/ and translation/, the half-made <name>.part and .unpack/ gone; a copy set aside as
+// <name>.cr-setup.old while its replacement went in put back where that replacement isn't there (stopped between the
+// two renames), else removed; and an Android try not made whole - its APK and OBB are one unit, as the check takes them
+// - undone as a whole (android/.replacing names the files it put in where there were none; one it can't undo all of is
+// kept, with what it set aside, for the next start). The setup's own names alone: a player's <name>.old there is
+// theirs, never touched. With the setup's lock held (prepare.lock) - as every setup's writing is, the dropped files'
+// installs below too: not while another setup is under way, nor its work in course taken for one cut short.
+// setupCutShort: whether there is something of the kind to put right (looked at alone: nothing written)
+void recoverSetup(const std::string& folder);
+bool setupCutShort(const std::string& folder);
+
 // A NoNpDrm dump copied by hand into the game folder's vita/ (a phone's way: no dialogs there) - its
 // folder as it was dumped (app/, addcont/ beside it), the app folder or ux0 -, its files still
 // encrypted: decrypted into vita/<id>/ (the trilogy's PCSG00457/) as runSetup would, with a progress
@@ -101,9 +114,10 @@ bool setupScripted();
 std::function<void(const std::string&, double)> progressWindow(const SetupGame& game, const std::string& what);
 
 // An .ipa's Payload/<name>.app unpacked into `folder` (<folder>/<name>.app/); its path in `app`.
-// `progress` (0 .. 1) as it goes
+// `progress` (0 .. 1) as it goes. `accept` (given): the unpacked app checked before it replaces one
+// unpacked there before - not accepted, that one is left as it was
 bool unpackIpa(const std::string& ipa, const std::string& folder, std::string& app, std::string* error,
-               const std::function<void(double)>& progress = {});
+               const std::function<void(double)>& progress = {}, const std::function<bool(const std::string&)>& accept = {});
 
 // The game's folder from a Vita3K folder (its own, or the pref path its config.yml names: ux0/app/<id>),
 // ux0, the app folder, the game's folder itself or the trilogy's; "" none

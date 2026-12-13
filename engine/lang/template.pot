@@ -80,6 +80,16 @@ msgid "Cheats"
 msgstr ""
 
 #: src/app/scene_fx.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr ""
 

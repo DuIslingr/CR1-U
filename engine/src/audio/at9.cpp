@@ -42,7 +42,9 @@ bool parseAt9(const std::vector<uint8_t>& file, At9File& out, std::string* error
             fmt = true;
         } else if (std::memcmp(f + p, "fact", 4) == 0 && len >= 8) {
             out.samples = le32(c);
-            out.delay = int(le32(c + (len >= 12 ? 8 : 4)));
+            const uint32_t delay = le32(c + (len >= 12 ? 8 : 4));
+            if (delay > 0x7fffffffu) return fail("bad encoder delay"); // (as an int it would turn negative)
+            out.delay = int(delay);
         } else if (std::memcmp(f + p, "smpl", 4) == 0 && len >= 36 + 24 && le32(c + 28) > 0) {
             out.loopStart = le32(c + 36 + 8);
             out.loopEnd = le32(c + 36 + 12);
@@ -123,12 +125,17 @@ bool decodeAt9(const std::vector<uint8_t>& file, std::vector<int16_t>& pcm, int&
     if (!dec.open(f)) { if (error) *error = "no ATRAC9 decoder"; return false; }
     rate = f.rate, channels = f.channels;
     pcm.clear();
-    pcm.reserve(size_t(f.samples + f.delay) * size_t(f.channels));
+    // (reserved for what the file's superframes hold at most, not what its 'fact' claims)
+    const int64_t want = (f.samples + f.delay) * f.channels;
+    pcm.reserve(size_t(std::min<int64_t>(want, int64_t(dec.superframes()) * dec.superframeSamples() * f.channels)));
     std::vector<int16_t> block;
-    for (size_t i = 0; i < dec.superframes() && int64_t(pcm.size()) < (f.samples + f.delay) * f.channels; ++i) {
+    for (size_t i = 0; i < dec.superframes() && int64_t(pcm.size()) < want; ++i) {
         if (!dec.decode(i, block)) break;
         pcm.insert(pcm.end(), block.begin(), block.end());
     }
+    // A voice cut short (the data ends, or a superframe doesn't decode, before its 'fact' length) is
+    // damaged, not the whole clip; the releases' all hold their length (the last superframe padded)
+    if (int64_t(pcm.size()) < want) { if (error) *error = "the data ends before its length"; return false; }
     const size_t from = std::min(pcm.size(), size_t(f.delay) * size_t(f.channels));
     const size_t to = std::min(pcm.size(), size_t(f.delay + f.samples) * size_t(f.channels));
     pcm = std::vector<int16_t>(pcm.begin() + std::ptrdiff_t(from), pcm.begin() + std::ptrdiff_t(to));

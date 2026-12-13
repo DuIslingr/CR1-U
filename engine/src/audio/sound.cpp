@@ -26,13 +26,15 @@ bool parseCafPcm(const uint8_t* f, size_t size, PcmSound& out, std::string* erro
     for (size_t p = 8; p + 12 <= size;) {
         const uint64_t len = be64(f + p + 4);
         const uint8_t* c = f + p + 12;
-        if (p + 12 + len > size) return fail("chunk past the end");
+        if (len > size - p - 12) return fail("chunk past the end"); // (subtracted: a length near 2^64 can't wrap)
         if (std::memcmp(f + p, "desc", 4) == 0 && len >= 32) {
             uint64_t rateBits = be64(c);
             double rate;
             std::memcpy(&rate, &rateBits, 8);
             if (std::memcmp(c + 8, "lpcm", 4) != 0) return fail("not linear PCM");
             const uint32_t flags = be32(c + 12);
+            // (a NaN, infinite or huge rate to int is undefined)
+            if (!std::isfinite(rate) || rate < 1 || rate > 1e6) { out = PcmSound(); return fail("bad sample rate"); }
             out.rate = int(rate + 0.5);
             out.channels = int(be32(c + 24));
             out.bits = int(be32(c + 28));

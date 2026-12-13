@@ -573,16 +573,19 @@ static const char* gameArg(int argc, char** argv) {
 }
 
 namespace {
-// one setup at a time: a lock the system lets go of when the run ends, however it ends
+// one setup at a time: a lock the system lets go of when the run ends, however it ends. `busy`: not held because
+// another run holds it (not because the folder can't hold one - a system install's)
 struct PrepareLock {
-    bool held = false;
+    bool held = false, busy = false;
     int fd = -1;
     explicit PrepareLock(const std::string& path) {
 #ifdef _WIN32
         held = _wsopen_s(&fd, std::filesystem::u8path(path).wstring().c_str(), _O_CREAT | _O_RDWR, _SH_DENYRW, _S_IREAD | _S_IWRITE) == 0 && fd >= 0;
+        busy = !held && (_doserrno == 32 || _doserrno == 33); // (ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION: open elsewhere)
 #else
         fd = ::open(path.c_str(), O_CREAT | O_RDWR, 0644);
         held = fd >= 0 && ::flock(fd, LOCK_EX | LOCK_NB) == 0;
+        busy = fd >= 0 && !held;
 #endif
     }
     ~PrepareLock() {
@@ -594,12 +597,29 @@ struct PrepareLock {
     }
 };
 
-// what a copy is, as prepared.txt keeps it: its path, and a file's size and time
+// what a copy is, as prepared.txt keeps it: its path, and a file's size and time - a folder's, what is in it at the top
+// (each one's name, size and time: other contents put at the same path are another copy, set up again) - not the
+// setup's own there (the game folder picked: its prepared.txt, rewritten after this is read, prepare.lock, .picked/,
+// replaceFile's .cr-save-*), or the same copy would never match again
 std::string copyIdentity(const std::string& copy) {
+    namespace fs = std::filesystem;
     SDL_PathInfo info{};
     if (!SDL_GetPathInfo(copy.c_str(), &info)) return {};
     std::string id = "copy=" + copy + "\n";
     if (info.type == SDL_PATHTYPE_FILE) id += "size=" + std::to_string(info.size) + "\nmodified=" + std::to_string(info.modify_time) + "\n";
+    else if (info.type == SDL_PATHTYPE_DIRECTORY) {
+        std::vector<std::string> rows;
+        std::error_code ec;
+        for (fs::directory_iterator it(fs::u8path(copy), ec), end; !ec && it != end; it.increment(ec)) {
+            SDL_PathInfo e{};
+            const std::string name = it->path().filename().u8string();
+            if (name == "prepared.txt" || name == "prepare.lock" || name == ".picked" || name.compare(0, 9, ".cr-save-") == 0) continue;
+            if (SDL_GetPathInfo(it->path().u8string().c_str(), &e))
+                rows.push_back("entry=" + it->path().filename().u8string() + " " + std::to_string(e.size) + " " + std::to_string(e.modify_time) + "\n");
+        }
+        std::sort(rows.begin(), rows.end()); // (the system's listing order isn't kept)
+        for (const std::string& r : rows) id += r;
+    }
     return id;
 }
 
@@ -617,15 +637,7 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
     if (locked) {
         lock = std::make_unique<PrepareLock>(folder + "prepare.lock");
         if (!lock->held) return why = "Another setup of the game is running. Let it finish, then try again.", -1;
-        // (a run cut short - cancelled, the PC turned off -: its half-made folders gone)
-        for (const char* kind : {"ios", "android", "vita", "translation"}) {
-            const fs::path dir = fs::u8path(folder + kind);
-            if (!fs::is_directory(dir, ec)) continue;
-            for (const fs::directory_entry& e : fs::directory_iterator(dir, ec)) {
-                const std::string name = e.path().filename().u8string();
-                if ((name.size() > 5 && name.compare(name.size() - 5, 5, ".part") == 0) || name == ".unpack" || name == ".addon.part") fs::remove_all(e.path(), ec);
-            }
-        }
+        cr::recoverSetup(folder); // (a run cut short - cancelled, the PC turned off -: put right, as on any start)
         fs::remove_all(fs::u8path(folder + ".picked"), ec);
     }
     const std::string doneFile = folder + "prepared.txt";
@@ -634,21 +646,86 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
     const char* noArgs[] = {"chaosrings"};
     const bool inPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || !cr::releaseFolders("vita").empty() || !cr::releaseFolders("android").empty();
     const std::string identity = copy ? copyIdentity(copy) : std::string();
+    std::string error;
     if (!was.empty() && inPlace && (!copy || was == identity)) return 0;
+    // (a folder set up by an earlier version: its marker the path alone - the same folder, taken as set up, the
+    // marker brought up to date rather than the copy imported again)
+    if (!was.empty() && inPlace && copy && !identity.empty() && was == "copy=" + std::string(copy) + "\n" && was != identity) { // (a copy gone: not, importCopy says so - the marker kept)
+        if (!crstorage::replaceFile(doneFile, identity, &error)) SDL_Log("setup: %s: %s", doneFile.c_str(), error.c_str());
+        return 0;
+    }
     if (!copy) return why = "Your copy of Chaos Rings isn't set up yet. Choose it again.", -2;
-    SDL_RemovePath(doneFile.c_str()); // (not done until this run is)
+    // (prepared.txt marked pending till this run's is written: the setup may replace the copy it names, and a run cut
+    // short - a Cancel, exit 3 at once; the PC turned off - leaves a marker that names no copy. A start without a copy
+    // given still goes on with what is in place - inPlace -, not asks for it again; a copy given is set up again, never
+    // taken for set up by an earlier one's marker)
+    static const std::string kPending = "pending\n";
+    const bool pending = was.compare(0, kPending.size(), kPending) == 0;
+    if (!was.empty() && !pending && !crstorage::replaceFile(doneFile, kPending + was, &error) && !SDL_RemovePath(doneFile.c_str()))
+        return why = doneFile + " couldn't be written (" + error + "). Make sure the game folder can be written, then try again.", -1;
     if (progress) progress("Checking your copy ...", 0); // (before the setup's steps: a start's window opens here)
     cr::SetupResult got;
-    std::string error;
     if (!cr::importCopy(crSetupGame(), copy, folder, got, why, notACopy, progress)) {
-        // (a failed pick - not a copy, a broken archive - leaves what was set up before set up, when it still is)
+        // (a failed pick - not a copy, a broken archive - puts nothing in place: what was set up before is left set up,
+        // its marker as it was, when it still is)
         const bool still = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || !cr::releaseFolders("vita").empty() || !cr::releaseFolders("android").empty();
-        if (!was.empty() && still && !crstorage::replaceFile(doneFile, was, &error)) SDL_Log("setup: %s: %s", doneFile.c_str(), error.c_str());
+        if (!was.empty() && !pending && still && crstorage::replaceFile(doneFile, was, &error)) return -1;
+        if (!was.empty() && !(pending && still)) SDL_RemovePath(doneFile.c_str());
         return -1;
     }
-    if (!crstorage::replaceFile(doneFile, identity, &error)) SDL_Log("setup: %s: %s", doneFile.c_str(), error.c_str());
+    // (the copy as it was read before the setup - a source changed meanwhile is another copy -; but a pick inside the
+    // game folder gains what was unpacked there: as the setup left it, so the same pick again matches)
+    const bool inside = [&] {
+        std::string c = copy, f = folder;
+        while (c.size() > 1 && (c.back() == '/' || c.back() == '\\')) c.pop_back();
+        while (f.size() > 1 && (f.back() == '/' || f.back() == '\\')) f.pop_back();
+        std::error_code e1, e2;
+        const fs::path rel = fs::weakly_canonical(fs::u8path(c), e1).lexically_relative(fs::weakly_canonical(fs::u8path(f), e2));
+        return !e1 && !e2 && !rel.empty() && rel.begin()->u8string() != "..";
+    }();
+    const std::string after = inside ? copyIdentity(copy) : identity;
+    if (!crstorage::replaceFile(doneFile, after.empty() ? identity : after, &error)) { // (put in place, but not recorded: not reported set up)
+        SDL_Log("setup: %s: %s", doneFile.c_str(), error.c_str());
+        SDL_RemovePath(doneFile.c_str()); // (the earlier copy's marker no longer names what is there)
+        return why = "Your copy was put in place, but " + doneFile + " couldn't be written (" + error + "). Make sure the game folder can be written, then try again.", -1;
+    }
     SDL_Log("setup: from %s - iOS %s, Android %s, Vita %s", copy, got.ios.c_str(), got.android.c_str(), got.vita.c_str());
     return 1;
+}
+
+// A start's setup writing - a setup cut short put right, the files dropped into ios/, android/, vita/ and translation/
+// unpacked, the first start's setup - under one lock, held from the first till the last (startLock, then
+// releaseStartLock): the game folder's prepare.lock (--prepare's, a launcher's, as setUpCopy takes it), else - a game
+// folder that can't hold one (a system install: the first start's setup copies into the user folder) - the user
+// folder's. Not two runs writing at once - nor one's recovery taking the other's work in course (its .part, its
+// android/.replacing) for one cut short. Null: another run holds it - nothing of the kind written this start
+std::unique_ptr<PrepareLock>& startLockHeld() {
+    static std::unique_ptr<PrepareLock> lock;
+    return lock;
+}
+const PrepareLock* startLock() {
+    std::unique_ptr<PrepareLock>& lock = startLockHeld();
+    if (!lock) { // (once a start: one not had is not tried again till releaseStartLock)
+        const std::vector<std::string> g = cr::gameFolders();
+        const std::string folder = g.empty() ? cr::saveDir() : g.front();
+        lock = std::make_unique<PrepareLock>(folder + "prepare.lock");
+        if (!lock->held && !lock->busy && folder != cr::saveDir()) lock = std::make_unique<PrepareLock>(cr::saveDir() + "prepare.lock");
+        if (!lock->held)
+            SDL_Log("setup: prepare.lock not held (%s) - nothing set up, unpacked or put right this start",
+                    lock->busy ? "another setup of the game is under way" : "neither the game folder nor the user folder can be written");
+    }
+    return lock->held ? lock.get() : nullptr;
+}
+void releaseStartLock() { startLockHeld().reset(); }
+
+// a setup cut short put right (cr::recoverSetup) in each place a setup writes - the game folders, the user folder the
+// first start's falls back on -, where there is something to, before the copy is looked for. Under startLock()
+void putRightCutShort() {
+    std::vector<std::string> roots = cr::gameFolders();
+    if (roots.empty()) return;
+    if (std::find(roots.begin(), roots.end(), cr::saveDir()) == roots.end()) roots.push_back(cr::saveDir());
+    for (const std::string& r : roots)
+        if (cr::setupCutShort(r)) SDL_Log("setup: a setup cut short in %s put right", r.c_str()), cr::recoverSetup(r);
 }
 
 // (a launcher's Cancel - SIGINT / SIGTERM - during the setup: exit 3. The lock goes with the process, and the
@@ -734,6 +811,7 @@ static void printHelp() {
         cr::peekPerUserDir().c_str());
 }
 
+static bool gPrepare = false; // --prepare, as readCommandLine read it (not a value of another flag's: --user-dir --prepare)
 // The command line read before anything is written: --help, where the user folder is, --set. -1 to go on,
 // else the exit code (0 --help, 2 bad arguments)
 static int readCommandLine(int argc, char** argv) {
@@ -768,6 +846,7 @@ static int readCommandLine(int argc, char** argv) {
     }
     if (choice == cr::UserDirChoice::Auto && developer) choice = cr::UserDirChoice::Developer;
     cr::chooseUserDir(choice, dir);
+    gPrepare = prepare;
     return -1;
 }
 
@@ -778,8 +857,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (const int code = readCommandLine(argc, argv); code == 0) return SDL_APP_SUCCESS;
         else if (code > 0) std::exit(code);
     }
-    for (int i = 1; i < argc; ++i) // (RecompLauncher's setup step: nothing else of a start)
-        if (SDL_strcmp(argv[i], "--prepare") == 0) return runPrepare(gameArg(argc, argv));
+    if (gPrepare) return runPrepare(gameArg(argc, argv)); // (RecompLauncher's setup step: nothing else of a start)
     if (const char* copy = gameArg(argc, argv)) { // (a copy given: in place before it is looked for)
         static bool done = false; // (once: not again when the start runs again after the setup)
         if (!done) {
@@ -825,8 +903,12 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
     // unpacked there first, with a progress window, so this start finds it as it would the files
     // themselves (platform/setup.hpp) - no first-start setup, no other start (the Vita's encrypted dump
     // below, the same way). Not for a copy given (--data / CR_DATA; --android / CR_ANDROID); a capture's,
-    // a test's: logged, no messages
-    {
+    // a test's: logged, no messages. Before them a setup cut short is put right - a copy it set aside put back -, or
+    // the copy there before would not be found. All of it - and the Vita dump's, the fan translation's, the first
+    // start's setup below - under the start's lock (startLock): another run's setup under way, none of it
+    const bool setupLocked = startLock() != nullptr;
+    if (setupLocked) putRightCutShort();
+    if (setupLocked) {
         bool quiet = false, dataGiven = SDL_getenv("CR_DATA") != nullptr, androidGiven = SDL_getenv("CR_ANDROID") != nullptr;
         for (int i = 1; i < argc; ++i) {
             for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models"})
@@ -887,7 +969,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
                 if (SDL_strcmp(argv[i], f) == 0) quiet = true;
         for (const std::string& place : cr::gameFolders()) {
             cr::SetupResult got;
-            if (cr::installDroppedVita(crSetupGame(), place, got, quiet)) break;
+            if (startLock() && cr::installDroppedVita(crSetupGame(), place, got, quiet)) break; // (under the start's lock)
         }
     }
     if (!vitaGiven && app->vitaPath.empty()) vitaBeside = found("vita", vitaThere);
@@ -906,12 +988,17 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         // / android/ beside the build: a folder with its main.*.obb and its APK, or the OBB)
         if (!app->vitaOnly) {
             std::vector<std::string> tries = {dataArg};
+            std::string androidArg; // (the last --android given, as the reader below takes it: the two agree on one)
+            bool androidArgGiven = false;
             for (int i = 1; i + 1 < argc; ++i)
-                if (SDL_strcmp(argv[i], "--android") == 0) tries.push_back(argv[i + 1]);
+                if (SDL_strcmp(argv[i], "--android") == 0) androidArg = argv[i + 1], androidArgGiven = true;
+            if (androidArgGiven) tries.push_back(androidArg);
             if (const char* env = SDL_getenv("CR_ANDROID")) tries.push_back(env);
             tries.push_back(storedSetting("android="));
             tries.push_back(found("android", androidThere));
-            for (const std::string& p : tries) {
+            for (size_t k = 0; k < tries.size(); ++k) {
+                const std::string& p = tries[k];
+                if (k > 0 && p == "none") break; // (--android none - or CR_ANDROID's, settings.ini's -: no place after it either)
                 if (p.empty() || p == "none") continue;
                 app->androidOnly = true;
                 if (openAndroid(*app, p)) break;
@@ -972,7 +1059,10 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         for (int i = 1; i < argc; ++i)
             for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models", "--data", "--vita", "--android"})
                 if (SDL_strcmp(argv[i], f) == 0) plain = false;
-        if (!setupAsked && (plain || cr::setupScripted()) && !SDL_getenv("CR_DATA")) {
+        // (another run's setup under way: none here - not two in one folder at once, nor this one's taken for one cut
+        // short there -; the message below, its Look again once that one is done)
+        const bool setupHeld = startLock() != nullptr, setupBusy = !setupHeld && startLockHeld()->busy;
+        if (!setupAsked && setupHeld && (plain || cr::setupScripted()) && !SDL_getenv("CR_DATA")) {
             setupAsked = true;
             const cr::SetupGame setup = crSetupGame();
             cr::SetupResult got;
@@ -981,7 +1071,16 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
 #else
             const std::string fallback = cr::saveDir();
 #endif
-            if (!cr::runSetup(setup, g.empty() ? cr::saveDir() : g.front(), fallback, got)) return SDL_APP_SUCCESS; // (Quit)
+            bool ran;
+            { // (under the start's lock, held since its recovery - --prepare's, as it is: not two setups in one folder at
+              // once, nor this one's undone as cut short)
+                const std::string folder = g.empty() ? cr::saveDir() : g.front();
+                // (no copy found: the one a --game's prepared.txt names isn't the one in place - nor would the one set
+                // up here be: gone before a copy goes in, so a --game with that one sets it up again)
+                putRightCutShort(), SDL_RemovePath((folder + "prepared.txt").c_str());
+                ran = cr::runSetup(setup, folder, fallback, got);
+            }
+            if (!ran) return SDL_APP_SUCCESS; // (Quit)
             SDL_Log("setup: iOS %s, Android %s, Vita %s", got.ios.c_str(), got.android.c_str(), got.vita.c_str());
             if (cr::setupScripted()) { // (a test's: the setup alone - whether a start finds the copy now)
                 const char* noArgs[] = {argv[0]};
@@ -1004,7 +1103,11 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
 #else
         const std::string here = g.empty() ? std::string("(no folder)") : g.front();
 #endif
-        std::string msg = "Could not find your copy of the game.\n\nPut any one of these in the folder here, then Look again:\n" + here +
+        releaseStartLock(); // (not held while the player is asked: a launcher's setup meanwhile goes on)
+        std::string msg = std::string(setupBusy    ? "Another setup of the game is running. Let it finish, then Look again.\n\n"
+                                      : !setupHeld ? "Neither the game folder nor the user folder can be written: a copy can't be set up from here.\n\n"
+                                                   : "") +
+                          "Could not find your copy of the game.\n\nPut any one of these in the folder here, then Look again:\n" + here +
                           "\n\n  ios/      the iPad's ChaosRingsHD.app (or the iPhone's ChaosRings.app), or its .ipa (unpacked there)"
                           "\n  android/  the Android release's main.100.com.square_enix.chaosrings.googleplay.obb and its APK,"
                           "\n            or its .xapk / .apks (unpacked there)"
@@ -1134,9 +1237,10 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
                 if (SDL_strcmp(argv[i], f) == 0) quiet = true;
         }
         if (!given) given = SDL_getenv("CR_TRANSLATION");
-        if (!given || !*given)
+        if ((!given || !*given) && startLock()) // (under the start's lock: the last of its setup writing - let go of then)
             for (const std::string& place : cr::gameFolders())
                 if (cr::installDroppedPatch(crSetupGame(), place, quiet)) break;
+        releaseStartLock();
         openFanTranslation(*app, given ? given : "");
     }
     app->systemText.load(app->dataDir);
@@ -1184,7 +1288,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (SDL_strcmp(argv[i], "--volume-menu") == 0) app->captureOptions = true;
         else if (SDL_strcmp(argv[i], "--video-menu") == 0) app->captureOptions = true, app->optionsPage = 2;
     for (int i = 1; i + 1 < argc; ++i)
-        if (SDL_strcmp(argv[i], "--options-page") == 0) app->captureOptions = true, app->optionsPage = SDL_atoi(argv[i + 1]) - 1;
+        if (SDL_strcmp(argv[i], "--options-page") == 0) app->captureOptions = true, app->optionsPage = std::clamp(SDL_atoi(argv[i + 1]), 1, kOptionPages) - 1; // (1-based; held to the pages)
     for (int i = 1; i < argc; ++i)
         if (SDL_strcmp(argv[i], "--new-game") == 0) app->newGame = true;
         else if (SDL_strcmp(argv[i], "--camp") == 0) app->captureMenu = 1;
@@ -1503,6 +1607,9 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
         }
         if (event->key.key == SDLK_F3) { app.showHud = !app.showHud; saveMix(app); break; } // the saved Control Hints setting
         if (event->key.key == SDLK_V && !app.manualOpen && !app.scenariosOpen && !app.quitAsk) { // the Options screen
+            // (a touch held as it opens or shuts goes with it: a gauge held, not set - its next click Back's again -, a
+            // Yes / No plate under the Options not answered as it lifts)
+            app.press = App::Press(), app.optionsGauge = App::OptGauge(), app.optionsBarDrag = false;
             if (app.optionsOpen) app.optionsOpen = false;
             else openOptions(app, 0);
             break;
@@ -1858,7 +1965,7 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             const float py = event->button.y * (wh > 0 ? float(app.renderer.frameHeight()) / wh : 1.0f);
             const App::Press pr = app.press;
             app.press = App::Press();
-            const bool same = pr.screen == kPressChoice ? app.mode == Mode::Maps && app.choiceFlag >= 0
+            const bool same = pr.screen == kPressChoice ? app.mode == Mode::Maps && app.choiceFlag >= 0 && !app.optionsOpen
                               : pr.screen == kPressHistory ? app.scenariosOpen
                               : pr.screen == kPressOptions ? app.optionsOpen && !app.manualOpen
                               : pr.screen == kPressMap ? app.mapScreen.open : pressScreen(app) == pr.screen;

@@ -6,24 +6,28 @@ namespace crapp {
 // walls tan, so the walkable layout reads clearly.
 // Shows a field by collision file. `forcedMap` / `forcedArea` select the exact map (and so
 // camera and event lists) when arriving by warp; otherwise the best-framing camera is used.
-void showMap(App& app, int index, int forcedMap, int forcedArea) {
+// False: its collision didn't read - a warp's (forced) field left as it was, so the room in play stays
+// playable (the viewer's stepping goes on past the file as before)
+static bool loadField(App& app, int index, int forcedMap, int forcedArea) {
     app.renderer.resetHistory(); // a cut: the upscaler starts over
-    if (app.maps.empty()) return;
+    if (app.maps.empty()) return false;
     app.booting = false;
     app.titleOpen = false;
     app.renderer.destroy(app.charSelectArt); // (the title's save screen showed it)
     for (cr::Texture& t : app.titleArt) app.renderer.destroy(t); // (the title's own art: TitleClr's MctTexRelease)
-    app.mapIndex = wrap(index, app.maps.size());
-    unloadModel(app);
-    const std::string& name = app.maps[app.mapIndex];
+    const int at = wrap(index, app.maps.size());
+    const std::string& name = app.maps[size_t(at)];
     std::vector<uint8_t> data;
     cr::Collision col;
     std::string err;
     if (!cr::readFile(app.dataDir + name, data) || !cr::parseCollision(data, col, &err)) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s: %s", name.c_str(), err.c_str());
+        if (forcedMap < 0) app.mapIndex = at, unloadModel(app);
         updateTitle(app);
-        return;
+        return false;
     }
+    app.mapIndex = at;
+    unloadModel(app);
     // Props for this field: dXXXX.bin next to dXXXX_10.cmp
     const std::string field = name.substr(0, name.find('_'));
     auto loadLayer = [&](const std::string& file, cr::Texture& out) {
@@ -186,7 +190,9 @@ void showMap(App& app, int index, int forcedMap, int forcedArea) {
     app.playerByReadMdl = false; // (fldread_prc's read_mdl_set)
     placePlayer(app);
     updateTitle(app);
+    return true;
 }
+void showMap(App& app, int index, int forcedMap, int forcedArea) { loadField(app, index, forcedMap, forcedArea); }
 
 void showMap(App& app, int index) { showMap(app, index, -1, -1); }
 
@@ -392,9 +398,19 @@ bool performWarp(App& app, const cr::WarpRequest& w, int fromEvent) {
     const int fromMap = app.mapNumber;
     const bool reload = w.map != app.mapNumber || area != app.area;
     // (a script's Warp naming an area - its own too - for another map: load flags 0x22, the area's script 0 again)
+    const int entryWas = app.entryArea;
     if (reload && fromEvent >= 0 && w.area >= 0) app.entryArea = -1;
     if (reload) {
-        showMap(app, int(it - app.maps.begin()), w.map, area);
+        if (!loadField(app, int(it - app.maps.begin()), w.map, area)) { // (its collision unreadable: no warp - the room in play kept)
+            app.entryArea = entryWas;
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "warp to map %d (%s): it didn't load, staying on map %d", w.map,
+                         cr::kMapCollisionFile[w.map], fromMap);
+            // (a script that faded out before its Warp ends there: reveal the room kept, from the
+            // mask as it stands, or it stays behind the opaque fade - none started without one)
+            if (const float a = screenFadeAlpha(app); a > 0.001f)
+                app.fadeFrom = a, app.fadeTo = 0, app.fadeFrames = 10, app.fadeT = 0;
+            return false;
+        }
         // FieldScene::onLoading calls SetMask2(1): retain the outgoing mask's
         // colour and reveal the loaded field over 500 ms. Area-changing scripts
         // end at Warp and rely on this, notably puzzle crystals' white-out.
@@ -407,6 +423,11 @@ bool performWarp(App& app, const cr::WarpRequest& w, int fromEvent) {
         // __EvtWarp never sets (0x22 / 1 / 4) - the lost battle's return does (prc: | 0xd)
         if (fromEvent >= 0 && app.pendingEntry == App::Entry::Room) app.pendingEntry = App::Entry::None;
     }
+    // (the field loaded, his model there, but no start of the field's own found for him - no entrance in the area's
+    // table, the camera's line off the floor -: the warp's point is his, as below. Not a warp that is false yet has
+    // arrived - the room in play kept is what false says. No leader at all - the viewer's, a model unreadable - is false)
+    if (reload && !app.havePlayer && app.showPlayer && !app.player.meshes.empty() && !app.collisionData.polygons.empty())
+        app.havePlayer = true;
     if (!app.havePlayer) return false;
     cr::Vec3 p{w.pos[0], w.pos[1], w.pos[2]};
     float y;
@@ -942,6 +963,12 @@ void placePlayer(App& app) {
         app.playerLoadedByReadMdl = app.playerByReadMdl;
     }
     if (app.player.meshes.empty()) return;
+    // (his state for a field first: a warp puts him at its own point where none below is found - performWarp)
+    app.walker.radius = app.haveStageCam && app.stageCam.hitRadius > 0 ? float(app.stageCam.hitRadius) : 5.0f;
+    app.walker.gait = cr::Gait::Stand;
+    app.player.action = app.player.actions.empty() ? -1 : 0;
+    app.player.time = 0;
+    app.walkClock = 0;
     const cr::Collision& col = app.collisionData;
     cr::Vec3 eye, tgt;
     if (app.haveStageCam) {
@@ -975,11 +1002,6 @@ void placePlayer(App& app) {
         if (!cr::spawnPoint(col, eye, tgt, vp, app.walker.pos)) return;
         app.walker.heading = std::atan2(eye.x - tgt.x, eye.z - tgt.z); // face the camera
     }
-    app.walker.radius = app.haveStageCam && app.stageCam.hitRadius > 0 ? float(app.stageCam.hitRadius) : 5.0f;
-    app.walker.gait = cr::Gait::Stand;
-    app.player.action = app.player.actions.empty() ? -1 : 0;
-    app.player.time = 0;
-    app.walkClock = 0;
     app.havePlayer = true;
 }
 
@@ -1573,11 +1595,13 @@ bool ViewerHost::windowClosed() { return app.msgWin.state == 0 || app.msgWin.sta
 void ViewerHost::toggleFieldHidden() { app.fieldHidden = !app.fieldHidden; }
 // Uty_LoadData (21336-21355: cont.dat, else data.dat, into the working block): the boot script then shows title2_hd
 // once flags 45..48 - each pair's bonus fight won - are all set (0x2e2f). The port takes those four alone: the
-// title's menus read the saves themselves, and a new game builds on data.dat or a fresh state
+// title's menus read the saves themselves, and a new game builds on data.dat or a fresh state. (With a save there,
+// its flags as the title's own are read: no resume point older than data.dat - one a save couldn't remove)
 void ViewerHost::loadData() {
     cr::SaveData d;
-    if (cr::readSave(savePath(app, "resume.dat"), d) || readData(app, d))
-        for (int f = 45; f <= 48; ++f) app.game.setFlag(f, d.game.flag(f));
+    if (!readData(app, d) && !cr::readSave(savePath(app, "resume.dat"), d)) return;
+    const cr::GameState t = titleFlags(app);
+    for (int f = 45; f <= 48; ++f) app.game.setFlag(f, t.flag(f));
 }
 bool ViewerHost::logoSeen() { return app.logoSeen; }       // Uty_ChkLogo_flg with var 0 = 0: read alone (gac + 0x1f85e6)
 void ViewerHost::setLogoSeen() { app.logoSeen = true; }    // ... with var 0 set: set alone
@@ -1680,9 +1704,11 @@ void ViewerHost::frameEffect(int actor, int effect, int scale, const float* v, b
             if (fx.handle == h) fx.pitch = pitch, fx.roll = roll, fx.faceCamera = true;
     if (h && app.frameEffects.size() < 16) app.frameEffects.push_back({(effect + 1) * (actor + 1), effect, h});
 }
+// (FrmStopEff2 matches the key alone - effect 3 on the leader and effect 1 on actor 1 are both 4, so stopping one
+// stopped both; the effect matched too: with it the key names one actor)
 void ViewerHost::stopFrameEffect(int effect, int actor) {
     for (auto it = app.frameEffects.begin(); it != app.frameEffects.end();)
-        if (actor < 0 ? (*it)[1] == effect : (*it)[0] == (effect + 1) * (actor + 1)) {
+        if (actor < 0 ? (*it)[1] == effect : (*it)[0] == (effect + 1) * (actor + 1) && (*it)[1] == effect) {
             stopEffect(app.fieldEffects, (*it)[2]);
             it = app.frameEffects.erase(it);
         } else ++it;
@@ -3631,6 +3657,15 @@ static void stepNpcTurns(App& app) {
     }
 }
 
+// Options' Return to Title (resetAnswer), after its black: a frame of its count
+static void stepTitleReturn(App& app) {
+    if (app.titleReturnIn == 16) { // (OptionPrc 0x18, the frame after Yes: SetFade(0, 0, 0xff, 500 ms), MuCom_PreReturnTitle)
+        playBgm(app, 1u << 27);
+        app.fadeGrey = 0, app.fadeFrom = 0, app.fadeTo = 1, app.fadeFrames = 10, app.fadeT = 0;
+    }
+    if (--app.titleReturnIn == 0) { app.optionsOpen = false; bootTitle(app); }
+}
+
 void stepEvents(App& app) {
     ++app.mdlFrame; // (gac+0x3c6a8: the main loop's count, _mdl_uv's clock)
     struct TurnAfter { App& a; ~TurnAfter() { stepNpcTurns(a); } } turnAfter{app}; // (every way out of the frame)
@@ -3653,13 +3688,7 @@ void stepEvents(App& app) {
         advanceDialogue(app);
     if (app.titleOpen) ++app.titleAnim, stepTitle(app); // the title menu's windows and states (TitlePrc)
     stepResume(app); // the title's Progress Tracker offer: its message, windows, and the load / Start after the answer
-    if (app.titleReturnIn > 0) { // Options' Return to Title (resetAnswer), after its black
-        if (app.titleReturnIn == 16) { // (OptionPrc 0x18, the frame after Yes: SetFade(0, 0, 0xff, 500 ms), MuCom_PreReturnTitle)
-            playBgm(app, 1u << 27);
-            app.fadeGrey = 0, app.fadeFrom = 0, app.fadeTo = 1, app.fadeFrames = 10, app.fadeT = 0;
-        }
-        if (--app.titleReturnIn == 0) { app.optionsOpen = false; bootTitle(app); }
-    }
+    if (app.titleReturnIn > 0) stepTitleReturn(app); // Options' Return to Title (resetAnswer), after its black
     if (app.choiceFlag >= 0 && app.choiceAnim < 4) ++app.choiceAnim;
     if (app.choiceOut > 0 && ++app.choiceOut >= 9) app.choiceOut = 0; // (F+7: EventPrc's count, see answerChoice)
     updateVoices(app);
@@ -3948,7 +3977,14 @@ void shownScroll(const App& app, float& x, float& y) {
 }
 
 void updatePlayer(App& app, float dt, float camYaw) {
-    if (!app.havePlayer) return;
+    if (!app.havePlayer) {
+        // (no leader - the viewer's P -: no frame of the events below, yet Options' Return to Title counts in them; its
+        // count alone, else Options stayed up, busy, for good - drawFrame calls this on a field with a camera or none)
+        if (app.titleReturnIn > 0)
+            for (app.walkClock += dt; app.titleReturnIn > 0 && app.walkClock >= 1.0f / kFramesPerSecond; app.walkClock -= 1.0f / kFramesPerSecond)
+                stepTitleReturn(app);
+        return;
+    }
     const bool* keys = SDL_GetKeyboardState(nullptr);
     // A running script, its dialogue box or item window hold the player in place
     const bool talking = fieldSceneRunning(app) || app.optionsOpen || app.campOpen || app.saveScreen.open ||

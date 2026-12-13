@@ -43,6 +43,7 @@ private:
     float cachedScale_ = 0, cachedDensity_ = 0, cachedRatio_ = 0;
     float lineRatio_ = 0;
     float density_ = 1; // texture pixels per logical pixel
+    float rasterW_ = 0; // (update's last rasterised text's width, logical: measure's when its upload failed)
     const Font* font_ = nullptr;
     const void* cachedFont_ = nullptr;
     int cachedGeneration_ = -1;

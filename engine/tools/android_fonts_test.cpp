@@ -84,7 +84,8 @@ int main() {
         dump("aosp15", r, list);
         check(!list.empty() && rel(r, list[0]) == "/system/fonts/NotoSansCJK-Regular.ttc", "AOSP 15: the CJK collection first");
         check(at(list, r, "/system/fonts/Roboto-Regular.ttf") == 1, "AOSP 15: the sans-serif family next");
-        check(at(list, r, "/system/fonts/NotoSerifCJK-Regular.ttc") > 1, "AOSP 15: the serif stand-in only from the folder scan");
+        const size_t serif = at(list, r, "/system/fonts/NotoSerifCJK-Regular.ttc"); // (size_t(-1) when missing: it must be listed)
+        check(serif > 1 && serif < list.size(), "AOSP 15: the serif stand-in only from the folder scan");
     }
 
     // A phone maker's system: no Noto CJK; its own families in fonts.xml, the CJK one on the product partition;

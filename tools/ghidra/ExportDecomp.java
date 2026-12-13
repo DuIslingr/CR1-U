@@ -55,6 +55,9 @@ public class ExportDecomp extends GhidraScript {
                 }
                 if (++done % 500 == 0) println(String.format("decompiled %d / %d", done, total));
             }
+            // (PrintWriter keeps its I/O errors to itself: a full disk would pass for a finished export)
+            if (c.checkError()) throw new java.io.IOException("writing " + new File(out, "decomp.c") + " failed");
+            if (t.checkError()) throw new java.io.IOException("writing " + new File(out, "functions.tsv") + " failed");
         } finally {
             ifc.dispose();
         }

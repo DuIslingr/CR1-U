@@ -81,6 +81,18 @@ msgid "Cheats"
 msgstr "チート"
 
 #: src/app/scene_fx.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+"Vitaのセーブデータはコピーされましたが、ゲームのセーブデータを作成できませんでした。以前のセーブデータがそのまま使われます。もう一度インポートしてください。"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"Vitaのセーブデータからゲームのセーブを作成できず、置き換えたファイルもすべては元に戻せませんでした。コピーはセーブフォルダ内のvita-backupフォルダにあります。"
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "テキスト言語"
 

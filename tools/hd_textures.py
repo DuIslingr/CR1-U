@@ -115,10 +115,16 @@ def resize(arr, w, h):
     return np.asarray(Image.fromarray(arr).resize((w, h), Image.LANCZOS))
 
 
+def in_folder(folder, name):
+    """The program `name` in `folder`: name.exe on Windows"""
+    exe = os.path.join(folder, name)
+    return exe + '.exe' if os.name == 'nt' and not os.path.exists(exe) else exe
+
+
 def find_waifu2x(arg):
     """(executable, CUnet models folder): the given executable or folder, else the one on PATH"""
     if arg:
-        exe = os.path.join(arg, 'waifu2x-ncnn-vulkan') if os.path.isdir(arg) else arg
+        exe = in_folder(arg, 'waifu2x-ncnn-vulkan') if os.path.isdir(arg) else arg
     else:
         exe = shutil.which('waifu2x-ncnn-vulkan')
     if not exe or not os.path.exists(exe):
@@ -200,7 +206,7 @@ def main():
         return 0
 
     w2x_exe, w2x_models = find_waifu2x(args.waifu2x)
-    esr_exe = os.path.join(args.esrgan, 'realesrgan-ncnn-vulkan') if args.esrgan else None
+    esr_exe = in_folder(args.esrgan, 'realesrgan-ncnn-vulkan') if args.esrgan else None
     esr_models = os.path.join(args.esrgan, 'models') if args.esrgan else None
     if any(h[0] == 'waifu2x' for h in groups) and not (w2x_exe and w2x_models):
         print('waifu2x-ncnn-vulkan (with models-cunet) not found: install it or give --waifu2x')

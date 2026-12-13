@@ -501,14 +501,19 @@ bool loadSystemFonts(Font& latin, Font& cjk, Font& cjkBold) {
               });
 #ifdef SDL_PLATFORM_ANDROID
     // (a system without the AOSP files - a phone maker's own names and partitions -: its own font list's, the
-    // first that draws Latin text, in the CJK font's place and its bold's)
+    // first that draws Latin and Japanese text - the first that draws Latin alone when none does -, in the CJK
+    // font's place and its bold's)
     if (!cjk.loaded() && !SDL_getenv("CR_FONT")) {
-        std::string found;
+        std::string found, latinOnly;
         for (const std::string& c : androidFonts(""))
             if (cjk.load(c) && cjk.covers("Aa")) {
-                found = c;
-                break;
+                if (cjk.covers("\xe3\x81\x82\xe6\xbc\xa2")) { // (あ漢)
+                    found = c;
+                    break;
+                }
+                if (latinOnly.empty()) latinOnly = c;
             }
+        if (found.empty() && !latinOnly.empty()) cjk.load(found = latinOnly);
         if (found.empty()) cjk.load(std::string()); // (none: no face left loaded)
         else {
             SDL_Log("font: %s from the system's font list", found.c_str());

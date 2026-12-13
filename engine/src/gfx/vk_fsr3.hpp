@@ -44,6 +44,9 @@ public:
     bool needsResize(int renderW, int renderH, int outW, int outH) const;
     bool resize(int renderW, int renderH, int outW, int outH);
     void dispatch(VkCommandBuffer cmd, int slot, const Fsr3Inputs& in);
+    // The recorded dispatch thrown away (its frame's submission refused): its first-time layouts and Lanczos
+    // table never ran, so needsResize says yes again - the caller's idle wait, then resize sets them up anew
+    void discardRecorded() { renderW_ = renderH_ = outW_ = outH_ = 0; }
 
     static int jitterPhaseCount(int renderW, int outW);
     static void jitter(int index, int phaseCount, float& x, float& y);

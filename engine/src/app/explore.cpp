@@ -1978,16 +1978,19 @@ int battleSelfTest(App& app, int& frames, int& glErrors) {
     }
 }
 
-// The last drawn frame to a .bmp (self-test looks)
+// The last drawn frame to a .bmp (self-test looks; a look that can't be had is said, the test goes on)
 void saveFrame(App& app, const char* path) {
     int sw = 0, sh = 0;
     std::vector<uint8_t> px;
-    if (!app.renderer.readPixels(px, sw, sh)) return;
-    SDL_Surface* surf = SDL_CreateSurface(sw, sh, SDL_PIXELFORMAT_RGBA32);
-    for (int y = 0; y < sh; ++y)
-        std::memcpy(static_cast<uint8_t*>(surf->pixels) + size_t(y) * surf->pitch, &px[size_t(y) * sw * 4], size_t(sw) * 4);
-    SDL_SaveBMP(surf, path);
-    SDL_DestroySurface(surf);
+    SDL_Surface* surf = app.renderer.readPixels(px, sw, sh) ? SDL_CreateSurface(sw, sh, SDL_PIXELFORMAT_RGBA32) : nullptr;
+    bool ok = surf != nullptr;
+    if (surf) {
+        for (int y = 0; y < sh; ++y)
+            std::memcpy(static_cast<uint8_t*>(surf->pixels) + size_t(y) * surf->pitch, &px[size_t(y) * sw * 4], size_t(sw) * 4);
+        ok = SDL_SaveBMP(surf, path);
+        SDL_DestroySurface(surf);
+    }
+    if (!ok) std::printf("FAILED to save the frame to %s: %s\n", path, SDL_GetError());
 }
 
 // Trophies (game/trophies.hpp): each condition unlocks exactly its trophy, once, any pair's flag for
@@ -2082,8 +2085,11 @@ int trophiesSelfTest(App& app) {
         const char* oldEnv = SDL_getenv("CR_SAVE_DIR");
         const std::string keepEnv = oldEnv ? oldEnv : "";
         const auto testDir = std::filesystem::temp_directory_path() / ("cr-trophy-test-" + std::to_string(SDL_GetTicksNS()));
-        if (std::filesystem::create_directory(testDir)) {
-            SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", testDir.u8string().c_str(), true);
+        // (the override must take, else settingsPath() is the player's own, written and removed below: not isolated, a failed test)
+        bool isolated = std::filesystem::create_directory(testDir);
+        if (isolated && !(isolated = SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", testDir.u8string().c_str(), true)))
+            std::filesystem::remove(testDir);
+        if (isolated) {
             const App::Mix keepMix = app.mix;
             const int keepLanguage = app.language;
             fresh();
@@ -2146,7 +2152,10 @@ int controlHintsSelfTest(App& app) {
     const auto testDir = std::filesystem::temp_directory_path() /
         ("cr-settings-test-" + std::to_string(SDL_GetTicksNS()));
     if (!std::filesystem::create_directory(testDir)) return 1;
-    SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", testDir.u8string().c_str(), true);
+    if (!SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", testDir.u8string().c_str(), true)) {
+        std::filesystem::remove(testDir); // (not isolated: the player's settings.ini is neither written nor removed)
+        return 1;
+    }
     app.persist = true; // an isolated settings file: exercise the same save / load as a restart
     int problems = 0;
     bool off = false, on = false, shortcut = false;
@@ -2872,19 +2881,34 @@ int mobileInputSelfTest(App& app) {
     app.campOpen = false;
     app.video = keepVideo;
     applyVideo(app);
-    // The settings file must restore both the lock and its chosen landscape direction.
-    app.persist = true;
+    // The settings file must restore both the lock and its chosen landscape direction - a settings file of the
+    // test's own (settingsPath is CR_SAVE_DIR's, as in controlHintsSelfTest): the player's keeps its orientation
+    const char* oldEnv = SDL_getenv("CR_SAVE_DIR");
+    const bool hadEnv = oldEnv != nullptr;
+    const std::string keepEnv = oldEnv ? oldEnv : "";
+    const auto testDir = std::filesystem::temp_directory_path() / ("cr-orientation-test-" + std::to_string(SDL_GetTicksNS()));
+    bool isolated = std::filesystem::create_directory(testDir);
+    if (isolated && !(isolated = SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", testDir.u8string().c_str(), true)))
+        std::filesystem::remove(testDir);
+    problems += !isolated;
     const bool keepLock = app.lockOrientation, keepFlip = app.lockLandscapeFlipped;
-    for (bool locked : {false, true}) for (bool flipped : {false, true}) {
-        app.lockOrientation = locked, app.lockLandscapeFlipped = flipped;
-        applyOrientation(app);
-        saveMix(app);
-        app.lockOrientation = !locked, app.lockLandscapeFlipped = !flipped;
-        loadMix(app);
-        applyVideo(app);
-        const char* expected = !locked ? "LandscapeLeft LandscapeRight" : flipped ? "LandscapeRight" : "LandscapeLeft";
-        problems += app.lockOrientation != locked || app.lockLandscapeFlipped != flipped ||
-                    std::string(SDL_GetHint(SDL_HINT_ORIENTATIONS)) != expected;
+    if (isolated) {
+        app.persist = true;
+        for (bool locked : {false, true}) for (bool flipped : {false, true}) {
+            app.lockOrientation = locked, app.lockLandscapeFlipped = flipped;
+            applyOrientation(app);
+            saveMix(app);
+            app.lockOrientation = !locked, app.lockLandscapeFlipped = !flipped;
+            loadMix(app);
+            applyVideo(app);
+            const char* expected = !locked ? "LandscapeLeft LandscapeRight" : flipped ? "LandscapeRight" : "LandscapeLeft";
+            problems += app.lockOrientation != locked || app.lockLandscapeFlipped != flipped ||
+                        std::string(SDL_GetHint(SDL_HINT_ORIENTATIONS)) != expected;
+        }
+        SDL_RemovePath(settingsPath().c_str());
+        std::filesystem::remove(testDir);
+        if (hadEnv) SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", keepEnv.c_str(), true);
+        else SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR");
     }
     app.lockOrientation = keepLock, app.lockLandscapeFlipped = keepFlip;
     app.persist = false;
@@ -3362,10 +3386,18 @@ int sessionUiSelfTest(App& app) {
     cr::SaveData save = captureSave(app);
     save.game.oz = 54321;
     const std::string path = dataPath(app);
-    check(cr::writeSave(path, save), "synthetic save created");
+    const bool written = cr::writeSave(path, save);
+    check(written, "synthetic save created");
+    std::vector<uint8_t> whole;
+    check(!written || (cr::readFile(path, whole) && !whole.empty()), "synthetic save read back");
+    if (whole.empty()) { // (no save to cut or edit: the checks below would read past an empty text)
+        SDL_RemovePath(path.c_str());
+        SDL_RemovePath(app.saveDirOverride.c_str());
+        app.saveDirOverride = keepDir;
+        std::printf("session UI: no synthetic save; %d problems\n", problems);
+        return problems;
+    }
     { // a save cut short is refused, here and in the Vita import's order (the party last, no boxes)
-        std::vector<uint8_t> whole;
-        cr::readFile(path, whole);
         const std::string text(whole.begin(), whole.end());
         const auto cutsRefused = [&](const std::string& file, const std::string& last) {
             const size_t end = file.find('\n', file.rfind('\n' + last) + 1) + 1;
@@ -4216,7 +4248,7 @@ int runSelfTest(App& app) {
             return 1;
         }
         for (int i = 0; i < 3; ++i) drawFrame(app, false);
-        const int problems = !app.havePlayer || app.mapNumber != save.map || app.renderer.takeErrors() != 0;
+        int problems = !app.havePlayer || app.mapNumber != save.map || app.renderer.takeErrors() != 0;
         if (SDL_getenv("CR_SELFTEST_SAVE_DEEP")) { // the save's numbers in use: the Camp's pages, then a battle
             const auto key = [&](SDL_Keycode k) {
                 SDL_Event e{};
@@ -4237,6 +4269,7 @@ int runSelfTest(App& app) {
                 stepBattle(app);
                 if (f % 25 == 0) key(SDLK_RETURN);
             }
+            problems += app.renderer.takeErrors() != 0; // (the Camp's and the battle's frames drawn too)
         }
         std::printf("imported save: area %d map %d, leader %d, level %d; %d problems\n", app.area, app.mapNumber,
                     app.playerChar, app.game.party[size_t(app.playerChar)].level, problems);
@@ -6515,15 +6548,7 @@ int runSelfTest(App& app) {
             if (const char* shot = SDL_getenv("CR_PUZZLE_SHOT")) { // a look at the changed-over blocks
                 app.lastTicks = 0;
                 drawFrame(app, false);
-                int sw = 0, sh = 0;
-                std::vector<uint8_t> px;
-                if (app.renderer.readPixels(px, sw, sh)) {
-                    SDL_Surface* surf = SDL_CreateSurface(sw, sh, SDL_PIXELFORMAT_RGBA32);
-                    for (int y = 0; y < sh; ++y)
-                        std::memcpy(static_cast<uint8_t*>(surf->pixels) + size_t(y) * surf->pitch, &px[size_t(y) * sw * 4], size_t(sw) * 4);
-                    SDL_SaveBMP(surf, shot);
-                    SDL_DestroySurface(surf);
-                }
+                saveFrame(app, shot);
             }
             walkTo(1, 3);
             setActor(app, 0, puzzle::centre(app, 0, 2), nullptr, false);
@@ -6596,14 +6621,7 @@ int runSelfTest(App& app) {
                 if (!path) return;
                 app.lastTicks = 0;
                 drawFrame(app, false);
-                int sw = 0, sh = 0;
-                std::vector<uint8_t> px;
-                if (!app.renderer.readPixels(px, sw, sh)) return;
-                SDL_Surface* surf = SDL_CreateSurface(sw, sh, SDL_PIXELFORMAT_RGBA32);
-                for (int y = 0; y < sh; ++y)
-                    std::memcpy(static_cast<uint8_t*>(surf->pixels) + size_t(y) * surf->pitch, &px[size_t(y) * sw * 4], size_t(sw) * 4);
-                SDL_SaveBMP(surf, path);
-                SDL_DestroySurface(surf);
+                saveFrame(app, path);
             };
             app.lastTicks = 0;
             drawFrame(app, false); // the beam and the first flame drawn
@@ -8144,11 +8162,14 @@ int runSelfTest(App& app) {
         const cr::EventFile keepEvents = app.events;
         const cr::GameState keepGame = app.game;
         ViewerHost host(app);
+        // (the three checks at fixed offsets are 2.2.0's event files' - j001_d05.evt of 624882 bytes and its
+        // fellows -: another release's files, the iPad 1.0.1's, hold other code there, so they're left out for it)
+        const bool v220 = app.events.load(app.dataDir, 6) && app.events.bytes().size() == 624882;
         // j001_d05 (area 6) 0xab44: Screen(58) 0, 0, 0 -> 68 over 20 / Wait 0xFFFC - the back mask, the
         // front fade untouched, the script waiting until the back fade is over
         int backWait = -1;
         bool backSet = false;
-        if (app.events.load(app.dataDir, 6)) {
+        if (v220 && app.events.load(app.dataDir, 6)) {
             app.backFade = App::BackFade();
             const int frontFrames = app.fadeFrames, frontT = app.fadeT;
             const float frontTo = app.fadeTo;
@@ -8165,11 +8186,11 @@ int runSelfTest(App& app) {
             }
             app.backFade = App::BackFade();
         }
-        check(backSet, "op 58 sets the back mask (68 over 20 frames), not the front fade");
-        check(backWait == 20, "Wait 0xFFFC holds until the back fade is over");
+        check(!v220 || backSet, "op 58 sets the back mask (68 over 20 frames), not the front fade");
+        check(!v220 || backWait == 20, "Wait 0xFFFC holds until the back fade is over");
         // j001_d01 (area 2) 0x1d76, the chest's end: AddItem var 9 (a stack stops at 99) and Uty_GetItem
         int stack99 = -1, stack6 = -1;
-        if (app.events.load(app.dataDir, 2)) {
+        if (v220 && app.events.load(app.dataDir, 2)) {
             for (const int had : {99, 5}) {
                 cr::GameState gs = keepGame;
                 gs.vars[9] = 21, gs.items[21] = had;
@@ -8179,13 +8200,13 @@ int runSelfTest(App& app) {
                 (had == 99 ? stack99 : stack6) = gs.items[21];
             }
         }
-        check(stack99 == 99 && stack6 == 6, "_add_item: a stack stops at 99");
+        check(!v220 || (stack99 == 99 && stack6 == 6), "_add_item: a stack stops at 99");
         // j001_p01 (area 1) 0x1cfb: flag 10, Uty_GetItem - var 9 Oz into the purse (9,999,999 at most),
         // SE 0xf, the Oz's icon 0x3f and "You got 2000/OZ!" (6 / 0x55) in the band (reference 01 1040 s)
         int ozAfter = -1, ozCapped = -1;
         bool ozBand = false;
         std::string ozText;
-        if (app.events.load(app.dataDir, 1)) {
+        if (v220 && app.events.load(app.dataDir, 1)) {
             for (const int purse : {100, 9999000}) {
                 app.game = keepGame;
                 app.game.vars[9] = 2000, app.game.oz = purse;
@@ -8202,8 +8223,8 @@ int runSelfTest(App& app) {
                 app.itemWindowOpen = false;
             }
         }
-        check(ozAfter == 2100 && ozCapped == 9999999, "Uty_GetItem with flag 10: var 9 Oz into the purse, capped");
-        check(ozBand && ozText.find("2000") != std::string::npos, "the Oz band: SE 0xf, icon 0x3f, 6 / 0x55 with the amount");
+        check(!v220 || (ozAfter == 2100 && ozCapped == 9999999), "Uty_GetItem with flag 10: var 9 Oz into the purse, capped");
+        check(!v220 || (ozBand && ozText.find("2000") != std::string::npos), "the Oz band: SE 0xf, icon 0x3f, 6 / 0x55 with the amount");
         // FrmAdjc's dir: j003_d01's 211 moves npc 401 to frame 230 with dir 90 - the angle set as the
         // move starts (no turn over it); dir 2000's way as _NpcSetDirConv computes it
         struct Mover : cr::EventHost {
@@ -8270,8 +8291,8 @@ int runSelfTest(App& app) {
         app.battle.requested = false;
         app.bgmNo = keepBgm;
         playBgm(app, 1u << 29);
-        std::printf("scripts 2.2.0: back mask %s (Wait 0xFFFC %d frames), stacks %d / %d, Oz %d / %d \"%s\", FrmAdjc facing %d at %.0f; "
-                    "%d problems\n", backSet ? "yes" : "NO", backWait, stack99, stack6, ozAfter, ozCapped, ozText.c_str(),
+        std::printf("scripts 2.2.0%s: back mask %s (Wait 0xFFFC %d frames), stacks %d / %d, Oz %d / %d \"%s\", FrmAdjc facing %d at %.0f; "
+                    "%d problems\n", v220 ? "" : " (not 2.2.0's event files: the fixed-offset checks left out)", backSet ? "yes" : "NO", backWait, stack99, stack6, ozAfter, ozCapped, ozText.c_str(),
                     mover.facing, mover.yaw, problems);
         mapErrors += problems;
     }
@@ -8924,7 +8945,7 @@ double savedPlaySeconds(const App& app) {
 
 // The title, as the game boots: area 0 (j001_t99) and its EvrStart 0 - the logos, the title
 // picture and music, then the title menu. Also "Return to Title".
-void bootTitle(App& app) {
+bool bootTitle(App& app) {
     endFieldTasks(app); // stop puzzle/reset/actor timers before releasing their NPCs
     // (the Progress Tracker's arming (+0x32155) is cleared only by SaveData_Load_init 71984 - a Load or a resume, in
     // applySave - a new game or last battle in the same launch stays armed)
@@ -9004,14 +9025,16 @@ void bootTitle(App& app) {
     std::string err;
     if (!app.events.load(app.dataDir, 0, &err)) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "title: %s", err.c_str());
-        return;
+        return false;
     }
     app.booting = true;
     app.bootClock = 0;
     app.titleOpen = false;
+    bool started = false;
     if (const uint32_t at = app.events.returnEntry(0))
-        if (app.runner.startAt(app.events, at, 0, app.game, 0, app.mapNumber)) app.runnerWhat = "title";
+        if ((started = app.runner.startAt(app.events, at, 0, app.game, 0, app.mapNumber))) app.runnerWhat = "title";
     updateTitle(app);
+    return started;
 }
 
 // --explore n: plays a new game by itself - talks to everyone and walks into every trigger not yet
@@ -9144,7 +9167,8 @@ int runExplore(App& app, int maxActions) {
             const int p = std::clamp(app.playerChar / 2, 0, 3);
             if (app.game.flag(39)) { stuckReason = 3; break; } // the last battle's ending: the end
             if (!finale && app.game.flag(32 + 2 * p) && !app.runner.running()) {
-                saveGame(app);
+                // (a save that failed leaves the saves' flags as they were: the next pair would be this one again)
+                if (!saveGame(app)) { stuckReason = 5; break; }
                 const cr::GameState all = allPairsFlags(app);
                 const int next = nextPair();
                 std::printf("     pair %d's story done (flags 31..38:%s%s%s%s%s%s%s%s)\n", p + 1,
@@ -9274,7 +9298,7 @@ int runExplore(App& app, int maxActions) {
         const cr::GameState flagsWere = app.game;
         const size_t unsupportedBefore = app.unsupported.size();
         const cr::FieldNpc* n = findNpc(app, pick->id);
-        if (!n || !app.havePlayer) continue;
+        if (!n || !app.havePlayer) { hopping = false; continue; } // (the hop's mark is this step's alone)
         const char* traceStep = SDL_getenv("CR_EXPLORE_TRACE"); // debugging: every instruction of one step
         if (traceStep && SDL_atoi(traceStep) == step)
             cr::setEventTrace([](size_t pc, int op) { std::printf("    pc %#zx op %d\n", pc, op); });
@@ -9300,6 +9324,7 @@ int runExplore(App& app, int maxActions) {
         cr::setEventTrace(nullptr);
         if (!started) {
             if (pick->examine) std::printf("     %d on map %d: out of reach\n", pick->id, app.mapNumber);
+            hopping = false;
             continue;
         }
         if (app.mapNumber != fromMap) ++visits[app.mapNumber];
@@ -9332,6 +9357,7 @@ int runExplore(App& app, int maxActions) {
                 : stuckReason == 2 ? "a script never finished"
                 : stuckReason == 3 ? "THE END: the last battle's ending (flag 39)"
                 : stuckReason == 4 ? "the title didn't start the next pair"
+                : stuckReason == 5 ? "FAILED to save the pair's finished story"
                                    : "action limit");
     std::printf("explore: flags set:");
     for (int fl = 0; fl < int(app.game.flags.size()) * 32; ++fl)
@@ -9340,7 +9366,7 @@ int runExplore(App& app, int maxActions) {
     std::map<std::string, int> counts;
     for (const std::string& u : app.unsupported) counts[u.substr(0, u.find(" on map"))]++;
     for (const auto& [what, c] : counts) std::printf("  not implemented: %s x%d\n", what.c_str(), c);
-    return 0;
+    return stuckReason == 5 ? 1 : 0;
 }
 
 // --capture <map.cmp> <out.bmp>: renders that map's composite (background + collision through
@@ -9400,7 +9426,7 @@ int runExportModels(App& app, const char* dirArg) {
         }
     }
     std::printf("%d models written (%zu MB), %d failed\n", written, bytes >> 20, failed);
-    return failed && !written ? 1 : 0;
+    return failed ? 1 : 0; // (any model not exported: as the textures' export - a partial set isn't the set)
 }
 
 int runExportTextures(App& app, const char* dirArg) {
@@ -9410,7 +9436,8 @@ int runExportTextures(App& app, const char* dirArg) {
     if (!SDL_CreateDirectory(dir.c_str()) && !(dirArg && *dirArg)) dir = cr::saveDir() + "textures/export/", SDL_CreateDirectory(dir.c_str());
     std::printf("exporting to %s\n", dir.c_str());
     std::set<uint64_t> seen;
-    int written = 0, failed = 0, dupes = 0, fromVita = 0, aliases = 0;
+    std::set<uint64_t> unsaved; // (pictures whose .png couldn't be written: no alias may point at them)
+    int written = 0, failed = 0, dupes = 0, fromVita = 0, aliases = 0, aliasesFailed = 0;
     auto put = [&](const cr::Image& img) {
         const uint64_t h = cr::imageHash(img);
         if (!seen.insert(h).second) {
@@ -9420,7 +9447,7 @@ int runExportTextures(App& app, const char* dirArg) {
         const std::string path = dir + cr::hashName(h) + ".png";
         if (SDL_GetPathInfo(path.c_str(), nullptr)) return h; // already exported
         if (cr::savePngImage(path, img)) ++written;
-        else ++failed;
+        else ++failed, unsaved.insert(h);
         return h;
     };
     // The Vita's picture for the iOS one, when it is the same picture losslessly
@@ -9438,9 +9465,10 @@ int runExportTextures(App& app, const char* dirArg) {
         }
         const uint64_t v = put(*vita), i = cr::imageHash(ios);
         ++fromVita;
-        if (i == v) return;
+        if (i == v || unsaved.count(v)) return; // (the same hash; or its .png unwritten - failed already: no alias to nothing)
         const std::string path = dir + cr::hashName(i) + ".cralias", target = cr::hashName(v);
         if (SDL_SaveFile(path.c_str(), target.data(), target.size())) ++aliases;
+        else ++aliasesFailed; // (the iOS hash left without its upscale: a failure, apart from the pictures')
     };
     for (const std::string& name : app.textures) {
         cr::Image ios, vita;
@@ -9486,9 +9514,9 @@ int runExportTextures(App& app, const char* dirArg) {
                 for (const cr::Image& img : m.textures) put(img);
         }
     std::printf("export: %zu distinct pictures (%d written, %d already there, %d repeats, %d failed; %d from the Vita, %d "
-                "iOS hashes aliased to them) -> %s\n", seen.size(), written, int(seen.size()) - written - failed, dupes,
-                failed, fromVita, aliases, dir.c_str());
-    return failed ? 1 : 0;
+                "iOS hashes aliased to them, %d aliases failed) -> %s\n", seen.size(), written, int(seen.size()) - written - failed, dupes,
+                failed, fromVita, aliases, aliasesFailed, dir.c_str());
+    return failed || aliasesFailed ? 1 : 0;
 }
 
 int runCapture(App& app, const char* mapName, const char* outPath) {
@@ -9517,7 +9545,10 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
     }
     if (app.captureTitlePair) { // --title-new p: through the title as a player would
         app.saveDirOverride = userDir() + "capture-empty/"; // (no saves: New)
-        bootTitle(app);
+        if (!bootTitle(app)) { // (no title script: no capture of a black frame passed off as one)
+            std::printf("FAILED: the title didn't start\n");
+            return 1;
+        }
         for (int f = 0; f < 1000 && !app.titleOpen; ++f) stepEvents(app);
         // (CR_TITLE_NEW_STOP=chars / save: stays on Character Select / the save screen)
         const char* stop = SDL_getenv("CR_TITLE_NEW_STOP");
@@ -9534,14 +9565,27 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
                 app.saveDirOverride.clear();
             } else app.saveScreen.anim = 100; // (faded in: a capture draws one frame)
         } else app.charSelectAnim = 100;
-    } else if (app.captureTitle) bootTitle(app); // --title: the boot script, --frames n into it
-    else if (app.newGame) startNewGame(app);
+    } else if (app.captureTitle) { // --title: the boot script, --frames n into it
+        if (!bootTitle(app)) {
+            std::printf("FAILED: the title didn't start\n");
+            return 1;
+        }
+    } else if (app.newGame) startNewGame(app);
     else {
         for (int f : app.captureFlags) app.game.setFlag(f, true);
         captureVars(app);
         std::vector<int> numbers = cr::mapNumbersFor(mapName);
-        if (const char* cm = SDL_getenv("CR_CAPTURE_MAP")) numbers.insert(numbers.begin(), SDL_atoi(cm)); // (maps sharing a file)
-        if (app.captureArea >= 0 && !numbers.empty()) showMap(app, idx, numbers[0], app.captureArea);
+        const char* cm = SDL_getenv("CR_CAPTURE_MAP");
+        if (cm) { // (maps sharing a file: that one, its area found from it unless --area gives it)
+            char* end = nullptr;
+            const long n = std::strtol(cm, &end, 10);
+            if (end == cm || *end || n < 0 || n >= cr::kNumMaps) {
+                std::printf("CR_CAPTURE_MAP: no map %s\n", cm);
+                return 1;
+            }
+            numbers.insert(numbers.begin(), int(n));
+        }
+        if ((cm || app.captureArea >= 0) && !numbers.empty()) showMap(app, idx, numbers[0], app.captureArea);
         else showMap(app, idx);
     }
     app.showBackground = true;
@@ -10167,8 +10211,13 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
                 else if (key == "back") optionsKey(app, SDLK_ESCAPE);
                 else if (key == "next") optionsKey(app, SDLK_E); // (the page after: E, PageDown)
                 else if (key == "step") stepOptions(app);        // (a frame on)
-                else if (key == "ask") // (the page's last row: Reset Data / Return to Title)
-                    app.optionsRow = int(optionRows(app, app.optionsPage).size()) - 1, optionsKey(app, SDLK_RETURN);
+                else if (key == "ask") { // (the Game page's Reset Data / Return to Title - by name: the desktop's Quit Game is after it)
+                    const std::vector<OptRow> rows = optionRows(app, app.optionsPage);
+                    const std::string want = app.optionsFromTitle ? sysLabel(app, 58122, "Reset Data") : sysLabel(app, 58123, "Return to Title");
+                    const auto row = std::find_if(rows.begin(), rows.end(), [&](const OptRow& r) { return r.label == want; });
+                    if (row == rows.end()) std::printf("options: no %s on page %d to ask\n", want.c_str(), app.optionsPage);
+                    else app.optionsRow = int(row - rows.begin()), optionsKey(app, SDLK_RETURN);
+                }
             }
             std::printf("import UI: state %d, succeeded %d, options %d, title %d\n", int(app.saveImport.state),
                         int(app.saveImport.succeeded), int(app.optionsOpen), int(app.titleOpen));
@@ -10225,6 +10274,10 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
         return 1;
     }
     SDL_Surface* surf = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32);
+    if (!surf) {
+        std::printf("FAILED to make the frame's surface: %s\n", SDL_GetError());
+        return 1;
+    }
     for (int y = 0; y < h; ++y)
         std::memcpy(static_cast<uint8_t*>(surf->pixels) + size_t(y) * surf->pitch, &px[size_t(y) * w * 4], size_t(w) * 4);
     const bool ok = SDL_SaveBMP(surf, outPath);

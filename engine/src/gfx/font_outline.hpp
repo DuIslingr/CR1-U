@@ -38,7 +38,9 @@ inline bool makeGlyphOutline(const Image& glyph, int radius, Image& out) {
                     expanded = std::max(expanded, glyph.rgba[src]);
                 }
             }
-            const uint8_t edge = expanded > face ? uint8_t(expanded - face) : uint8_t(0);
+            // (drawn under the face: the two together cover what the dilated glyph does - 1 - (1 - edge)(1 - face) =
+            // expanded -, so an antialiased face pixel lets no background through between it and the outline)
+            const uint8_t edge = face >= 255 || expanded <= face ? uint8_t(0) : uint8_t((unsigned(expanded - face) * 255u) / (255u - face));
             out.rgba[dst] = out.rgba[dst + 1] = out.rgba[dst + 2] = 255;
             out.rgba[dst + 3] = edge;
         }

@@ -91,36 +91,40 @@ bool ObbArchive::readTable(const std::vector<uint8_t>& d, uint64_t total, std::v
     struct Payload { uint32_t count; size_t at; };
     std::vector<Payload> payloads;           // fill-array-data, 4-byte elements
     std::vector<std::vector<uint32_t>> strs; // each method's const-strings in order
+    // (every count bounded by the bytes there: the readers give 0 past the end, which would otherwise
+    // keep a loop of a damaged file's billions of classes, members or code units going)
     const uint32_t classes = u32(d, 0x60), defs = u32(d, 0x64);
+    if (defs > d.size() || classes > (d.size() - defs) / 32) return fail("classes.dex's class table past its end");
     for (uint32_t c = 0; c < classes; ++c) {
         size_t at = u32(d, defs + 32 * size_t(c) + 24); // class_data_off
         if (!at) continue;
         const uint32_t sf = uleb(d, at), inf = uleb(d, at), dm = uleb(d, at), vm = uleb(d, at);
-        for (uint32_t k = 0; k < 2 * (sf + inf); ++k) uleb(d, at);
-        for (uint32_t m = 0; m < dm + vm; ++m) {
+        for (uint64_t k = 0; k < 2 * (uint64_t(sf) + inf) && at < d.size(); ++k) uleb(d, at);
+        for (uint64_t m = 0; m < uint64_t(dm) + vm && at < d.size(); ++m) {
             uleb(d, at), uleb(d, at);
             const uint32_t code = uleb(d, at);
             if (!code) continue;
-            const uint32_t units = u32(d, code + 12);
-            const size_t insns = code + 16;
+            const uint32_t units = u32(d, size_t(code) + 12);
+            const size_t insns = size_t(code) + 16;
+            if (insns > d.size() || units > (d.size() - insns) / 2) continue; // (a code item past the end)
             std::vector<uint32_t> s;
-            for (uint32_t pc = 0; pc < units;) {
+            for (uint64_t pc = 0; pc < units;) {
                 const uint16_t w = u16(d, insns + 2 * size_t(pc));
                 const uint8_t op = uint8_t(w);
                 if (op == 0 && (w >> 8) >= 1 && (w >> 8) <= 3) { // a payload
                     const uint16_t n16 = u16(d, insns + 2 * size_t(pc) + 2);
-                    if ((w >> 8) == 1) pc += 4 + 2 * n16;
-                    else if ((w >> 8) == 2) pc += 2 + 4 * n16;
-                    else {
+                    if ((w >> 8) == 1) pc += 4 + 2 * uint64_t(n16);
+                    else if ((w >> 8) == 2) pc += 2 + 4 * uint64_t(n16);
+                    else { // (pc in 64 bits: a payload's size can't wrap it back into the code)
                         const uint32_t n = u32(d, insns + 2 * size_t(pc) + 4);
                         if (n16 == 4) payloads.push_back({n, insns + 2 * size_t(pc) + 8});
-                        pc += 4 + uint32_t((uint64_t(n) * n16 + 1) / 2);
+                        pc += 4 + (uint64_t(n) * n16 + 1) / 2;
                     }
                     continue;
                 }
                 if (op == 0x1a) s.push_back(u16(d, insns + 2 * size_t(pc) + 2));
                 if (op == 0x1b) s.push_back(u32(d, insns + 2 * size_t(pc) + 2));
-                pc += uint32_t(insnUnits(op));
+                pc += uint64_t(insnUnits(op));
             }
             if (!s.empty()) strs.push_back(std::move(s));
         }
@@ -172,9 +176,10 @@ bool ObbArchive::readDexFromApk(const std::string& apk, std::vector<uint8_t>& de
         const std::string name(reinterpret_cast<const char*>(z.data()) + at + 46, std::min<size_t>(nameLen, z.size() - at - 46));
         at += 46 + size_t(nameLen) + extra + comment;
         if (name != "classes.dex") continue;
-        if (u32(z, local) != 0x04034b50) return fail("bad local header");
-        const size_t data = local + 30 + u16(z, local + 26) + u16(z, local + 28);
-        if (data + csize > z.size()) return fail("truncated");
+        // (the whole local header first, then the sizes by subtraction: nothing wraps, 32-bit builds included)
+        if (local > z.size() || z.size() - local < 30 || u32(z, local) != 0x04034b50) return fail("bad local header");
+        const size_t data = size_t(local) + 30 + u16(z, local + 26) + u16(z, local + 28);
+        if (data > z.size() || csize > z.size() - data) return fail("truncated");
         if (method == 0) { dex.assign(z.begin() + std::ptrdiff_t(data), z.begin() + std::ptrdiff_t(data + csize)); return true; }
 #ifdef CR_HAVE_ZLIB
         if (method != 8) return fail("classes.dex: unknown compression");
@@ -183,8 +188,10 @@ bool ObbArchive::readDexFromApk(const std::string& apk, std::vector<uint8_t>& de
         if (inflateInit2(&s, -MAX_WBITS) != Z_OK) return fail("inflate");
         s.next_in = z.data() + data, s.avail_in = csize, s.next_out = dex.data(), s.avail_out = usize;
         const int r = inflate(&s, Z_FINISH);
+        const uLong got = s.total_out;
         inflateEnd(&s);
-        return r == Z_STREAM_END ? true : fail("classes.dex: inflate failed");
+        // (the stream's end before the entry's size: a short dex, its tail zeros - not the file)
+        return r == Z_STREAM_END && got == usize ? true : fail("classes.dex: inflate failed");
 #else
         return fail("built without zlib");
 #endif
@@ -195,7 +202,8 @@ bool ObbArchive::readDexFromApk(const std::string& apk, std::vector<uint8_t>& de
 bool ObbArchive::open(const std::string& obb, const std::string& apk, std::string* error) {
     entries_.clear(), byName_.clear();
     SDL_PathInfo info;
-    if (!SDL_GetPathInfo(obb.c_str(), &info) || info.type != SDL_PATHTYPE_FILE) {
+    // (an empty OBB too: readTable takes a total of 0 as "don't check the sizes", the tools' DEX alone)
+    if (!SDL_GetPathInfo(obb.c_str(), &info) || info.type != SDL_PATHTYPE_FILE || info.size == 0) {
         if (error) *error = obb + ": cannot open";
         return false;
     }

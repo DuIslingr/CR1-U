@@ -69,12 +69,16 @@ bool Hud::update(Renderer& r, const std::vector<std::string>& lines, float scale
         generation == cachedGeneration_ && lineRatio_ == cachedRatio_)
         return true;
     Image img;
+    rasterW_ = 0;
     const bool ok = ttf ? font_->rasterise(lines, kEm * scale * density, lineStep(scale) * density,
                                            int(std::lround(kPad * scale * density)), img)
                         : rasterise(lines, img);
     if (!ok) return false;
+    rasterW_ = img.width / (ttf ? density : 1.0f / scale); // (as density_ below)
+    Texture made = r.upload(img);
+    if (!made.id) return false; // (not uploaded: the last text kept, tried again next time - no id-0 quad drawn)
     r.destroy(tex_);
-    tex_ = r.upload(img);
+    tex_ = made;
     cached_ = lines;
     cachedScale_ = scale;
     cachedDensity_ = density;
@@ -86,7 +90,8 @@ bool Hud::update(Renderer& r, const std::vector<std::string>& lines, float scale
 }
 
 float Hud::measure(Renderer& r, const std::vector<std::string>& lines, float scale) {
-    if (lines.empty() || !update(r, lines, scale)) return 0;
+    if (lines.empty()) return 0;
+    if (!update(r, lines, scale)) return rasterW_; // (rasterised but not uploaded: its width still, not 0 - 0 not rasterised)
     return tex_.width / density_;
 }
 
@@ -103,7 +108,7 @@ void Hud::draw(Renderer& r, const std::vector<std::string>& lines, float scale) 
     if (lines.empty() || !update(r, lines, scale)) return;
     const float w = tex_.width / density_, h = tex_.height / density_;
     r.fillRect(0, 0, w, h, 0, 0, 0, 0.55f); // backing so text reads over any model
-    r.drawQuad(tex_, 0, 0, w, h);
+    r.drawQuad(tex_, 0, 0, w, h, tint_[0], tint_[1], tint_[2], 1); // (setTint's, as drawAt's)
 }
 
 void Hud::drawAt(Renderer& r, const std::vector<std::string>& lines, float x, float y, float scale, float boxW,

@@ -9,12 +9,18 @@ A mangled name is kept from any source naming it the same. out.tsv has match_fun
 columns plus "source" (which builds and their entries), as ApplyNames.java reads it.
 """
 import csv
+import os
 import sys
 
 out_path = sys.argv[1]
 tables = []
+seen = {}
 for arg in sys.argv[2:]:
     label, _, path = arg.partition('=')
+    real = os.path.realpath(path)  # (one table twice, under two labels, would "agree" with itself)
+    if real in seen:
+        sys.exit(f"{path} is given twice ({seen[real]} and {label})")
+    seen[real] = label
     tables.append((label, {r['entry_220']: r for r in csv.DictReader(open(path, encoding='utf-8'), delimiter='\t')}))
 
 entries = sorted({e for _, t in tables for e in t}, key=lambda e: int(e, 16))

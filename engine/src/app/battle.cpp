@@ -392,8 +392,9 @@ int effectNode(int id) { return id >= 0 && id < 100 ? effects::kNode[id] : 0; }
 LoadedModel* effectModel(App& app, int id) {
     if (id < 0 || id >= 100) return nullptr;
     if (auto it = app.effectModels.find(id); it != app.effectModels.end()) return it->second.meshes.empty() ? nullptr : &it->second;
-    LoadedModel& out = app.effectModels[id];
+    // (eff.bin read first: a read that fails caches nothing, the next call tries again; an entry it can't make is kept empty)
     if (app.effBin.empty() && !cr::readFile(app.dataDir + "eff.bin", app.effBin)) return nullptr;
+    LoadedModel& out = app.effectModels[id];
     auto u32 = [&](size_t p) {
         return p + 4 <= app.effBin.size() ? uint32_t(app.effBin[p]) | uint32_t(app.effBin[p + 1]) << 8 |
                                                  uint32_t(app.effBin[p + 2]) << 16 | uint32_t(app.effBin[p + 3]) << 24
@@ -586,11 +587,13 @@ void drawEffects(App& app, const std::vector<Effect>& list, const cr::Mat4& vp, 
         if (lm.meshes.size() == m.meshes.size()) {
             const bool posed = !m.skeleton.nodes.empty();
             if (posed) cr::computeWorld(m.skeleton, lm.actions.empty() ? nullptr : &lm.actions[0], e.time, lm.world);
+            static const std::vector<cr::Mat4> kUnposed;
+            const std::vector<cr::Mat4>& pose = posed ? lm.world : kUnposed; // (bound once: no copy a mesh)
             for (size_t i = 0; i < m.meshes.size(); ++i) {
                 float shift[2] = {0, 0}, scale[2] = {1, 1};
                 const bool moves = !noScroll && uvMotion(matOf(i), shift, scale);
                 if (!posed && !moves) continue;
-                cr::skinMesh(m, m.meshes[i], posed ? lm.world : std::vector<cr::Mat4>(), lm.skinned);
+                cr::skinMesh(m, m.meshes[i], pose, lm.skinned);
                 if (moves) { // the texture scrolls (uv * scale + offset)
                     lm.uvScratch = m.meshes[i].uvs;
                     for (size_t k = 0; k + 1 < lm.uvScratch.size(); k += 2) {
@@ -2612,8 +2615,8 @@ void victoryShown(App& app) {
     int& bank = app.game.walkExp[size_t(fieldRoute(app))]; // skill 174's walking EXP joins the battle's
     if (!b.settled) b.rules.expGained += bank, bank = 0;   // (before the Apples double it)
     settleBattle(app);
-    { // var 59: the victory tune (10 for random encounters) - none when it's the battle's own (var 58)
-        // or 998, the battle's music played on (btl_main 0x3e9)
+    { // var 59: the victory tune (10 for random encounters) - none when it's the battle's own (var 58), the battle's
+        // music played on, or 998, nothing (btl_main 0x3e9; 0x3e8 faded the battle's out - battleWon - as for any other)
         const auto v58 = app.game.vars.find(58), v59 = app.game.vars.find(59);
         const int battleTune = v58 != app.game.vars.end() ? v58->second : 999, tune = v59 != app.game.vars.end() ? v59->second : 10;
         if (battleTune != tune && tune != 998) playBgm(app, uint32_t(tune >= 0 && tune < 29 ? tune : 10));
@@ -3498,7 +3501,8 @@ void drawBattle(App& app, float dt) {
         b.between.cam[side] = b.cam;
         b.between.valid = side == 1;
     };
-    for (b.clock += dt; b.clock >= 1.0f / kFramesPerSecond && b.active; b.clock -= 1.0f / kFramesPerSecond) {
+    // (no step past one that leaves the way out set: drawFrame takes it before the next - another would start the ending over)
+    for (b.clock += dt; b.clock >= 1.0f / kFramesPerSecond && b.active && !b.exit; b.clock -= 1.0f / kFramesPerSecond) {
         record(0);
         stepBattle(app);
         record(1);

@@ -162,14 +162,16 @@ bool readSave(const std::string& path, SaveData& s, std::string* error) {
     SaveData out;
     std::string line;
     std::getline(in, line);
-    int parts = 0, partyLines = 0, placeLines = 0;
+    unsigned parts = 0, partySeen = 0; // (each section and each character once, as read - not bare or repeated lines)
+    int placeLines = 0;
     out.wholeGame = false; // until its line says so
     while (std::getline(in, line)) {
         std::istringstream l(line);
         std::string key;
         l >> key;
-        parts += key == "flags" || key == "vars" || key == "items" || key == "oz" || key == "noencounters" || key == "walkexp";
-        partyLines += key == "party";
+        static const char* const kParts[] = {"flags", "vars", "items", "oz", "noencounters", "walkexp"};
+        for (unsigned k = 0; k < 6; ++k)
+            if (key == kParts[k]) parts |= 1u << k;
         if (key == "area") l >> out.area;
         else if (key == "map") l >> out.map;
         else if (key == "pos") l >> out.pos[0] >> out.pos[1] >> out.pos[2];
@@ -223,6 +225,7 @@ bool readSave(const std::string& path, SaveData& s, std::string* error) {
                     if (!(l >> b)) b = 0;
                     else b = std::clamp(b, -9999999, 9999999);
                 out.game.party[size_t(c)] = m;
+                partySeen |= 1u << c;
             }
         }
         else if (key == "flags") {
@@ -236,7 +239,7 @@ bool readSave(const std::string& path, SaveData& s, std::string* error) {
                 if (eq == std::string::npos) continue;
                 const int k = std::atoi(kv.c_str()), v = std::atoi(kv.c_str() + eq + 1);
                 if (key == "vars") out.game.vars[k] = v;
-                else out.game.items[k] = v;
+                else out.game.items[k] = std::clamp(v, 0, 99); // (a stack's limit, as routebag's: the sums it goes into stay in range)
             }
         } else if (key == "noencounters") {
             for (size_t r = 0; r < out.game.noEncounters.size(); ++r) {
@@ -263,7 +266,7 @@ bool readSave(const std::string& path, SaveData& s, std::string* error) {
     }
     // (every line ends in a newline, and a save of any version has these six and all the party, in
     // this file's order or the Vita import's: boxes and what follows it aren't in the import's)
-    if (out.area < 0 || out.area >= kNumAreas || out.map < 0 || out.map >= kNumMaps || !lastLineWhole || parts < 6 || partyLines < kCharacters) return fail("incomplete save");
+    if (out.area < 0 || out.area >= kNumAreas || out.map < 0 || out.map >= kNumMaps || !lastLineWhole || parts != 0x3fu || partySeen != (1u << kCharacters) - 1u) return fail("incomplete save");
     out.leader = std::clamp(out.leader, 0, 7);
     out.game.oz = std::clamp(out.game.oz, 0, 9999999);
     out.game.bagRoute = out.game.route = out.route();

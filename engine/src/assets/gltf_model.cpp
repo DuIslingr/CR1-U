@@ -158,12 +158,9 @@ int skeletonNodeOf(const cgltf_node* n, size_t nodes, Mat4* rel = nullptr) {
     return -1;
 }
 
-// A rest pose that can be undone (an effect's node can rest at scale 0)
-bool invertible(const Mat4& m) {
-    const float* a = m.m;
-    const float det = a[0] * (a[5] * a[10] - a[9] * a[6]) - a[4] * (a[1] * a[10] - a[9] * a[2]) + a[8] * (a[1] * a[6] - a[5] * a[2]);
-    return std::fabs(det) > 1e-12f;
-}
+// A rest pose that can be undone (an effect's node can rest at scale 0) - Mat4::affineInverse's rule itself
+// (a float-only copy disagreed where float's range can't hold a column's length or the determinant)
+bool invertible(const Mat4& m) { return m.affineInvertible(); }
 
 Mat4 matrixOf(const float m[16]) {
     Mat4 r;
@@ -178,9 +175,30 @@ int appearanceOf(const cgltf_material* m) {
     return -1;
 }
 
+// cgltf_load_buffers checks no ranges (cgltf_validate would, with rules this importer has no need
+// of): a buffer view must lie in its buffer, an accessor's first `count` elements in its view
+bool viewFits(const cgltf_buffer_view* v) {
+    return v && v->buffer && v->buffer->data && v->offset <= v->buffer->size && v->size <= v->buffer->size - v->offset;
+}
+bool readable(const cgltf_accessor* a, size_t count) {
+    if (!a || a->is_sparse || a->count < count) return false;
+    if (!a->buffer_view || count == 0) return true; // (no view: cgltf reads zeros)
+    size_t component = 0;
+    switch (a->component_type) {
+    case cgltf_component_type_r_8: case cgltf_component_type_r_8u: component = 1; break;
+    case cgltf_component_type_r_16: case cgltf_component_type_r_16u: component = 2; break;
+    case cgltf_component_type_r_32u: case cgltf_component_type_r_32f: component = 4; break;
+    default: return false;
+    }
+    const size_t element = component * cgltf_num_components(a->type), view = a->buffer_view->size;
+    if (!viewFits(a->buffer_view) || a->offset > view || element > view - a->offset) return false;
+    return a->stride == 0 ? count == 1 : (count - 1) <= (view - a->offset - element) / a->stride;
+}
+
 // An image's bytes: a buffer view's, a data URI's or a file beside the glTF
 bool imageBytes(const cgltf_image* img, const std::string& dir, std::vector<uint8_t>& out) {
     if (img->buffer_view && img->buffer_view->buffer && img->buffer_view->buffer->data) {
+        if (!viewFits(img->buffer_view)) return false;
         const uint8_t* p = static_cast<const uint8_t*>(img->buffer_view->buffer->data) + img->buffer_view->offset;
         out.assign(p, p + img->buffer_view->size);
         return true;
@@ -505,6 +523,13 @@ bool applyGltfReplacement(Model& model, const std::string& path, std::string* er
         const int nodeBone = std::max(0, carrier);
         const std::string meshName = node->name ? node->name : node->mesh->name ? node->mesh->name : "";
         const bool hidden = meshName.find("_hidden") != std::string::npos;
+        // the package's mesh it was exported as (the export's "mesh_<n>"; an editor's ".001" after it
+        // too), -1 for one of the editor's own
+        int exportedAs = -1;
+        if (meshName.compare(0, 5, "mesh_") == 0 && meshName.size() > 5 && meshName[5] >= '0' && meshName[5] <= '9') {
+            const long k = std::strtol(meshName.c_str() + 5, nullptr, 10);
+            if (k >= 0 && size_t(k) < model.meshes.size()) exportedAs = int(k);
+        }
         // a skin's joints: their matrices (world x inverse bind) and skeleton nodes
         std::vector<Mat4> jointMatrix;
         std::vector<int> jointNode;
@@ -513,7 +538,7 @@ bool applyGltfReplacement(Model& model, const std::string& path, std::string* er
             for (size_t j = 0; j < skin->joints_count; ++j) {
                 float jw[16], ibm[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
                 cgltf_node_transform_world(skin->joints[j], jw);
-                if (skin->inverse_bind_matrices) cgltf_accessor_read_float(skin->inverse_bind_matrices, j, ibm, 16);
+                if (readable(skin->inverse_bind_matrices, skin->joints_count)) cgltf_accessor_read_float(skin->inverse_bind_matrices, j, ibm, 16);
                 jointMatrix.push_back(matrixOf(jw) * matrixOf(ibm));
                 int sn = skeleton ? skeletonNodeOf(skin->joints[j], n) : -1;
                 if (skeleton && sn < 0) ++st.unmatchedJoints, sn = 0;
@@ -532,9 +557,12 @@ bool applyGltfReplacement(Model& model, const std::string& path, std::string* er
                 else if (at.type == cgltf_attribute_type_joints && at.index == 0) joints = at.data;
                 else if (at.type == cgltf_attribute_type_weights && at.index == 0) weights = at.data;
             }
-            if (!position || position->count == 0) continue;
+            if (!position || position->count == 0 || !readable(position, position->count)) continue;
             const size_t nv = position->count;
-            const bool useSkin = skeleton && skin && joints && weights && joints->count == nv && weights->count == nv;
+            if (prim.indices && !readable(prim.indices, prim.indices->count)) continue;
+            if (!readable(uv, nv)) uv = nullptr; // (an attribute running past its data: as if absent)
+            if (!readable(colour, nv)) colour = nullptr;
+            const bool useSkin = skeleton && skin && readable(joints, nv) && readable(weights, nv) && joints->count == nv && weights->count == nv;
             const bool rigid = skeleton && !useSkin && carrier >= 0;
             // skinned: bound in a node's space whose rest can be undone (skinMesh: W * Wrest^-1 * Wrest[attach] * bind)
             int attach = 0;
@@ -655,6 +683,18 @@ bool applyGltfReplacement(Model& model, const std::string& path, std::string* er
                 }
             }
             m.appearance = appearance;
+            // COLOR_0 drawn as the colour array (Renderer::upload): the export writes one for every mesh, white
+            // where the package's mesh has none, so a white one is an array only where that mesh had one (the
+            // mesh it was exported as when it names one with this appearance - two sharing an appearance can
+            // differ - else any of that appearance's)
+            if (colour) {
+                for (size_t k = 0; k < m.colors.size() && !m.hasColors; ++k) m.hasColors = m.colors[k] != 255;
+                if (!m.hasColors && exportedAs >= 0 && model.meshes[size_t(exportedAs)].appearance == appearance)
+                    m.hasColors = model.meshes[size_t(exportedAs)].hasColors;
+                else if (!m.hasColors)
+                    for (const Mesh& om : model.meshes)
+                        if (om.appearance == appearance && om.hasColors) m.hasColors = true;
+            }
             m.texture = textureFor(prim.material, appearance);
             for (const Mesh& om : model.meshes)
                 if (om.appearance == appearance && m.texture == om.texture) m.texture2 = om.texture2;

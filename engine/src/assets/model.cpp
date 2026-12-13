@@ -399,6 +399,8 @@ int stripsToTriangles(const IndexBuffer& ib, int vertexCount, std::vector<uint32
         auto at = [&](size_t i) -> uint32_t {
             return ib.indices.empty() ? uint32_t(i) : ib.indices[i];
         };
+        // (lengths adding up past the stored indices: the rest isn't there)
+        if (!ib.indices.empty() && size_t(len) > ib.indices.size() - k) break;
         for (int i = 0; i + 2 < len; ++i) {
             uint32_t a = at(k + i), b = at(k + i + 1), c = at(k + i + 2);
             if (((i & 1) != 0) != flip) std::swap(a, b);
@@ -418,6 +420,7 @@ int listToTriangles(const IndexBuffer& ib, int vertexCount, std::vector<uint32_t
     int tris = 0;
     for (int16_t rawLen : ib.lengths) {
         const int len = rawLen < 0 ? -rawLen : rawLen;
+        if (!ib.indices.empty() && size_t(len) > ib.indices.size() - k) break; // (as stripsToTriangles)
         for (int i = 0; i + 2 < len; i += 3) {
             uint32_t v[3];
             for (int j = 0; j < 3; ++j) v[j] = ib.indices.empty() ? uint32_t(k + i + j) : ib.indices[k + i + j];
@@ -437,7 +440,7 @@ bool isModelPackage(const std::vector<uint8_t>& file) {
     if (file.size() < 16) return false;
     uint32_t off;
     std::memcpy(&off, file.data(), 4);
-    return off + 4 <= file.size() && std::memcmp(file.data() + off, "MCM_", 4) == 0;
+    return size_t(off) + 4 <= file.size() && std::memcmp(file.data() + off, "MCM_", 4) == 0; // (size_t: no wrap near 4 GiB)
 }
 
 bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string* error,
@@ -452,6 +455,7 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
     Reader table{file.data(), file.size()};
     const uint32_t modelOff = table.u32(), modelSize = table.u32();
     if (size_t(modelOff) + modelSize > file.size()) return fail("model entry out of range");
+    if (modelSize < 12) return fail("model entry too short"); // ('MCM_', its version and option byte, read below)
     for (;;) {
         const uint32_t off = table.u32(), size = table.u32();
         if (!table.ok || off == 0) break;
@@ -583,6 +587,7 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
             return;
         }
         const size_t nPos = vb.pos.size() / 3;
+        if (nPos == 0) return; // (no positions: every render vertex would point at one that isn't there)
         if (sk && (size_t(sk->nPositions) != nPos)) sk = nullptr; // mismatched skin: draw rigidly
         Mesh m;
         m.skinned = sk != nullptr;
@@ -625,7 +630,7 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
         // texture of its ref gid), so of two with one id the later stays
         if (m.appearance >= 0) {
             const int ref = out.materials[m.appearance].textureRef;
-            for (size_t t = 0; t < out.textureIds.size(); ++t)
+            for (size_t t = 0; t < out.textureIds.size() && ref >= 0; ++t) // (-1 is untextured, not a Vita texture's id 0xffffffff)
                 if (out.textureIds[t] == ref) m.texture = int(t);
             if (ref < 0) {
                 ++out.stats.untextured;

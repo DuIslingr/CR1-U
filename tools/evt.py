@@ -32,7 +32,7 @@ OPS = {
     63: ("Vita3f", ""), 64: ("Vita40", ""), 65: ("Vita41", ""), 67: ("Vita43", ""), 68: ("Vita44", ""),
     71: ("VitaLogoLoad", "hh"), 72: ("VitaLogoShow", "hhhh"), 73: ("Vita49", "hh"), 74: ("VitaLogoShow0", "hhhh"),
 }
-END = {0, 2, 10}  # no fall-through (Return, Abort, Goto)
+END = {0, 2, 10, 11}  # no fall-through (Return, Abort, Goto, Break - event_vm.cpp: a jump out of the loop)
 
 # expression operators: name, operand kinds ('e' sub-expression, 'i' i32, 'a' u32 address, 'b' u8)
 EXPR = {
@@ -61,8 +61,10 @@ class Evt:
         s2 = self.hdr[2]
         n1 = max(0, s2 - s1) // 4
         t1 = list(struct.unpack_from(f"<{n1}I", data, s1))
-        first_code = min([x for x in self.entries + t1[:1] if x > s1] or [s2])
-        self.entries2 = t1[:max(0, first_code - s1) // 4][:9]  # (the 9 EvrStart slots - event.cpp returnEntry; past them is code)
+        # (the 9 EvrStart slots end where the first script any of them names starts - event.cpp returnEntry:
+        # j001_t99's begins at slot 5, so its slots 5-8 are code - or where a table-0 script does)
+        first_code = min([x for x in self.entries if x > s1] + [x for x in t1[:9] if s1 < x < s1 + 36] + [s1 + 36, s2])
+        self.entries2 = t1[:max(0, first_code - s1) // 4][:9]  # (past them is code)
 
     def u8(self, p):
         if p >= len(self.d): raise Error(f"read past end at {p:#x}")
@@ -138,6 +140,7 @@ class Evt:
                 if flags & 1: args.append(("img", self.u16(p))); p += 2
                 for bit in (4, 0x20, 8):
                     if flags & bit:
+                        if p + 6 > len(self.d): raise Error(f"read past end at {p:#x}")
                         args.append((f"{bit:#x}", struct.unpack_from("<3h", self.d, p))); p += 6
         return name, args, targets, p
 
@@ -163,18 +166,23 @@ def check(paths):
         e = Evt(open(path, "rb").read())
         code = {}
         ok = bad = 0
-        for i, ent in enumerate(e.entries):  # table 1 (EvrStart: menu/shop/battle callbacks) is short; not checked
-            if ent == 0 or ent >= len(e.d): continue
+        # the scripts, then table 1 (EvrStart: the menu / shop / battle callbacks)
+        for which, i, ent in [("script", i, x) for i, x in enumerate(e.entries)] + \
+                [("EvrStart", i, x) for i, x in enumerate(e.entries2)]:
+            if ent == 0: continue
             try:
+                if ent >= len(e.d): raise Error(f"entry past the end at {ent:#x}")
                 code.update(e.walk(ent))
                 ok += 1
             except Error as ex:
                 bad += 1
                 msg = str(ex)
                 bad_ops[msg.split(" at ")[0]] += 1
-        # every jump target must be an instruction start
+                print(f"  {which} {i} @ {ent:#x}: {msg}")
+        # every jump target must be an instruction start - not inside another's operands
         starts = set(code)
-        misaligned = sum(1 for ins in code.values() for t in ins[2] if t not in starts)
+        inside = {q for p, ins in code.items() for q in range(p + 1, ins[3])}
+        misaligned = sum(1 for ins in code.values() for t in ins[2] if t not in starts or t in inside)
         print(f"{path.split('/')[-1]:16s} entries ok {ok:4d} bad {bad:3d}  insns {len(code):6d}  misaligned targets {misaligned}")
         total_ok += ok; total_bad += bad
     print(f"total entries ok {total_ok}, bad {total_bad}")

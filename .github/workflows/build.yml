@@ -95,7 +95,10 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
         run: |
-          wget -q -O linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          # (a fixed release, checked against its SHA-256 - GitHub's digest of the asset - before it runs: not the
+          # 'continuous' build, which changes under the same name)
+          wget -q -O linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+          echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy" | sha256sum -c -
           chmod +x linuxdeploy
           mkdir -p AppDir && cp recomplauncher.json AppDir/  # (RecompLauncher reads it at the AppImage's root)
           ./linuxdeploy --appdir AppDir -e build/chaosrings -d packaging/linux/chaosrings.desktop -i packaging/linux/chaosrings.png --exclude-library "libvulkan.so*" --output appimage  # (the loader: the system's, with its drivers)
@@ -118,7 +121,10 @@ jobs:
         run: |
           mkdir -p dist
           lipo -info build/chaosrings.app/Contents/MacOS/chaosrings
-          ! otool -L build/chaosrings.app/Contents/MacOS/chaosrings | grep -e /opt/homebrew -e /usr/local  # (nothing of Homebrew's)
+          # (nothing of Homebrew's - an if: bash -e doesn't stop on a pipeline negated with !)
+          if otool -L build/chaosrings.app/Contents/MacOS/chaosrings | grep -e /opt/homebrew -e /usr/local; then
+            echo "::error::the program links a library from Homebrew"; exit 1
+          fi
           lipo -info build/chaosrings.app/Contents/Frameworks/libMoltenVK.dylib build/chaosrings.app/Contents/Frameworks/libvulkan.1.dylib
           test -f build/chaosrings.app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json
           # (MoltenVK's and the loader's licences with them: Apache-2.0 - THIRD_PARTY.md)
@@ -183,6 +189,9 @@ jobs:
           if [ -n "$KEYSTORE" ]; then
             echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
             echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          else
+            # (a release needs it: a debug-signed APK can't update the installs signed with the release key)
+            case "$GITHUB_REF" in refs/tags/*) echo "::error::a tagged release needs the release key (ANDROID_KEYSTORE_BASE64)"; exit 1 ;; esac
           fi
       - name: Build
         working-directory: android

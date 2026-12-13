@@ -35,6 +35,13 @@ std::string unescape(const std::string& s) {
             continue;
         }
         const char c = s[++i];
+        if (c >= '0' && c <= '7') { // (C's octal escape, as gettext writes a byte: \303\251 is UTF-8's "é")
+            int v = 0;
+            for (int k = 0; k < 3 && i < s.size() && s[i] >= '0' && s[i] <= '7'; ++k, ++i) v = v * 8 + (s[i] - '0');
+            out += char(v & 0xff);
+            --i;
+            continue;
+        }
         out += c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c; // (\" \\ and the rest as themselves)
     }
     return out;
@@ -117,15 +124,18 @@ std::vector<std::pair<std::string, std::string>> parsePo(const std::string& text
             continue;
         }
         if (line[0] == '#') {
-            if (haveEntry && field == 2) finish(); // (comments start the next entry)
+            if (haveEntry && field >= 2) finish(); // (comments start the next entry - after a plural's msgstr[n] too: its #, fuzzy is the next one's)
             if (line.compare(0, 2, "#,") == 0 && line.find("fuzzy") != std::string::npos) fuzzy = true;
             continue;
         }
         std::string part;
-        if (line.compare(0, 6, "msgid ") == 0) {
+        auto directive = [&](const char* key, size_t n) { // (the keyword, then a space or a tab: "msgstr[0]" isn't "msgstr")
+            return line.compare(0, n, key) == 0 && line.size() > n && (line[n] == ' ' || line[n] == '\t');
+        };
+        if (directive("msgid", 5)) {
             if (haveEntry && field >= 2) finish();
             if (quoted(line, 5, part)) id = part, field = 1, haveEntry = true;
-        } else if (line.compare(0, 7, "msgstr ") == 0) {
+        } else if (directive("msgstr", 6)) {
             if (quoted(line, 6, part)) str = part, field = 2;
         } else if (line[0] == '"') {
             if (quoted(line, 0, part)) {
@@ -133,8 +143,10 @@ std::vector<std::pair<std::string, std::string>> parsePo(const std::string& text
                 else if (field == 2) str += part;
             }
         } else {
+            const bool context = directive("msgctxt", 7);
+            if (context && haveEntry && field >= 2) finish(); // (it starts the next entry: the one before kept as it was)
             field = 3; // msgctxt, msgid_plural, msgstr[n]: not used by the ports
-            if (line.compare(0, 8, "msgctxt ") == 0) fuzzy = true; // (a context would make the key ambiguous: left out)
+            if (context) fuzzy = true; // (a context would make the key ambiguous: left out)
         }
         if (end >= text.size()) break;
     }
@@ -218,7 +230,7 @@ std::string trf(const char* pattern, std::initializer_list<std::string> args) {
         if (p[i] == '{') {
             size_t j = i + 1;
             while (j < p.size() && p[j] >= '0' && p[j] <= '9') ++j;
-            if (j > i + 1 && j < p.size() && p[j] == '}') {
+            if (j > i + 1 && j - i - 1 <= 9 && j < p.size() && p[j] == '}') { // (nine digits at most: a translation's "{99999999999999999999}" left as text, not thrown on)
                 const size_t k = size_t(std::stoul(p.substr(i + 1, j - i - 1)));
                 if (k < a.size()) {
                     out += a[k];
