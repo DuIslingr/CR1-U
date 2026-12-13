@@ -118,7 +118,10 @@ jobs:
         run: |
           mkdir -p dist
           lipo -info build/chaosrings.app/Contents/MacOS/chaosrings
-          ! otool -L build/chaosrings.app/Contents/MacOS/chaosrings | grep -e /opt/homebrew -e /usr/local  # (nothing of Homebrew's)
+          # (nothing of Homebrew's - an if: bash -e doesn't stop on a pipeline negated with !)
+          if otool -L build/chaosrings.app/Contents/MacOS/chaosrings | grep -e /opt/homebrew -e /usr/local; then
+            echo "::error::the program links a library from Homebrew"; exit 1
+          fi
           lipo -info build/chaosrings.app/Contents/Frameworks/libMoltenVK.dylib build/chaosrings.app/Contents/Frameworks/libvulkan.1.dylib
           test -f build/chaosrings.app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json
           # (MoltenVK's and the loader's licences with them: Apache-2.0 - THIRD_PARTY.md)
@@ -183,6 +186,9 @@ jobs:
           if [ -n "$KEYSTORE" ]; then
             echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
             echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          else
+            # (a release needs it: a debug-signed APK can't update the installs signed with the release key)
+            case "$GITHUB_REF" in refs/tags/*) echo "::error::a tagged release needs the release key (ANDROID_KEYSTORE_BASE64)"; exit 1 ;; esac
           fi
       - name: Build
         working-directory: android
