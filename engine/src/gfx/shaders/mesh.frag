@@ -15,7 +15,7 @@ layout(location = 2) out float fragReactive;
 #endif
 vec4 texEnv(int mode, vec4 base, vec4 t) {
     if (mode == 0) return t;
-    if (mode == 1) return vec4(base.rgb + t.rgb, base.a * t.a);
+    if (mode == 1) return vec4(clamp(base.rgb + t.rgb, 0.0, 1.0), base.a * t.a); // (ES 1 clamps each stage: unit 1 sees at most 1)
     if (mode == 2) return vec4(base.rgb * (vec3(1.0) - t.rgb), base.a * t.a);
     if (mode == 3) return vec4(mix(base.rgb, t.rgb, t.a), base.a);
     return base * t;

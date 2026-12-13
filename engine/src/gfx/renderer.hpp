@@ -72,7 +72,8 @@ public:
     // A plain colour over any four corners (top left, top right, bottom right, bottom left)
     void fillQuad(const float xy[8], float r, float g, float b, float a);
 
-    // Converts window pixel coordinates to logical coordinates.
+    // Converts frame pixel coordinates (a window point times frameWidth / the window's width - main's callers scale them)
+    // to logical coordinates, between frames or over the UI (the frame's mapping, not a smaller scene's)
     void toLogical(float px, float py, float& lx, float& ly) const;
     // A point on the picture (a puzzle's blocks, the field's own): as toLogical, but not back through a cutout's
     // interface shrink - the picture is never shrunk

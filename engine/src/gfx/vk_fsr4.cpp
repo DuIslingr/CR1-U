@@ -76,7 +76,10 @@ std::string Fsr4::found() {
     for (const std::string& d : searchDirs()) {
         if (d.empty()) continue;
         const std::filesystem::path dir = d;
-        if (std::filesystem::exists(dir / kLibrary, ec) && std::filesystem::exists(dir / "amd_fidelityfx_loader_vk.dll", ec)) {
+        // (the SDK's pair both there - the loader alone, an unfinished copy, would hide a whole one in a later folder;
+        // on Windows kLibrary is the loader itself)
+        if (std::filesystem::exists(dir / kLibrary, ec) && std::filesystem::exists(dir / "amd_fidelityfx_loader_vk.dll", ec) &&
+            std::filesystem::exists(dir / "amd_fidelityfx_upscaler_vk.dll", ec)) {
             std::string s = dir.string();
             if (s.back() != '/' && s.back() != '\\') s += '/';
             return s;
@@ -138,7 +141,12 @@ bool Fsr4::init(VkInstance, VkPhysicalDevice gpu, VkDevice device) {
     device_ = device;
     gpu_ = gpu;
     const std::string lib = dir_ + kLibrary;
-    lib_ = SDL_LoadObject(lib.c_str());
+    // (loaded once for the process - never unloaded, AMD's DLLs have threads of their own -, the same handle for
+    // every device made after: not another reference, and its DLLs mapped again, at each renderer restart)
+    static void* loaded = nullptr;
+    static bool mapped = false;
+    if (!loaded) loaded = SDL_LoadObject(lib.c_str());
+    lib_ = loaded;
     if (!lib_) {
         problem_ = "FSR 4: " + lib + " didn't load: " + SDL_GetError();
         SDL_Log("%s", problem_.c_str());
@@ -148,12 +156,15 @@ bool Fsr4::init(VkInstance, VkPhysicalDevice gpu, VkDevice device) {
     { // ffx-vk-linux: AMD's DLLs mapped from the same folder
         auto load = reinterpret_cast<int (*)(const char*)>(SDL_LoadFunction(static_cast<SDL_SharedObject*>(lib_), "ffxvkLoad"));
         auto why = reinterpret_cast<const char* (*)()>(SDL_LoadFunction(static_cast<SDL_SharedObject*>(lib_), "ffxvkError"));
-        if (!load || load(dir_.c_str()) != 0) {
+        if (!mapped && (!load || load(dir_.c_str()) != 0)) {
             problem_ = std::string("FSR 4: AMD's DLLs didn't load: ") + (why && load ? why() : "not ffx-vk-linux's library");
             SDL_Log("%s", problem_.c_str());
             return false;
         }
+        mapped = true;
     }
+#else
+    (void)mapped;
 #endif
     auto* fn = new Functions;
     auto get = [&](const char* name) { return SDL_LoadFunction(static_cast<SDL_SharedObject*>(lib_), name); };
@@ -171,7 +182,7 @@ bool Fsr4::init(VkInstance, VkPhysicalDevice gpu, VkDevice device) {
     fn_ = fn;
     // which FSR the SDK offers here: a small context's provider (4.x only with the driver's DLL)
     problem_.clear();
-    if (!createContext(128, 72, 256, 144)) return false;
+    if (!createContext(128, 72, 256, 144)) return problem_ = lastFailure_, false;
     ffxQueryGetProviderVersion pv{};
     pv.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
     const ffxReturnCode_t r = fn->query(static_cast<ffxContext*>(&context_), &pv.header);
@@ -207,10 +218,11 @@ bool Fsr4::createContext(int renderW, int renderH, int outW, int outH) {
     up.fpMessage = &message;
     ffxContext ctx = nullptr;
     const ffxReturnCode_t r = fn->createContext(&ctx, &up.header, nullptr);
-    if (r != FFX_API_RETURN_OK || !ctx) {
-        problem_ = "FSR 4 couldn't start (code " + std::to_string(r) + ") at " + std::to_string(renderW) + "x" + std::to_string(renderH) + " -> " +
-                   std::to_string(outW) + "x" + std::to_string(outH);
-        SDL_Log("%s", problem_.c_str());
+    if (r != FFX_API_RETURN_OK || !ctx) { // (init's probe: problem_, said there; evaluate's: these sizes alone)
+        const std::string why = "FSR 4 couldn't start (code " + std::to_string(r) + ") at " + std::to_string(renderW) + "x" +
+                                std::to_string(renderH) + " -> " + std::to_string(outW) + "x" + std::to_string(outH);
+        SDL_Log("%s", why.c_str());
+        lastFailure_ = why;
         return false;
     }
     context_ = ctx;
@@ -235,11 +247,17 @@ void Fsr4::shutdown() {
 bool Fsr4::evaluate(VkCommandBuffer cmd, const Fsr4Inputs& in) {
     if (!problem_.empty() || !fn_) return false;
     if (!context_ || ctxRenderW_ != in.renderW || ctxRenderH_ != in.renderH || ctxOutW_ != in.outW || ctxOutH_ != in.outH) {
+        if (failedRenderW_ == in.renderW && failedRenderH_ == in.renderH && failedOutW_ == in.outW && failedOutH_ == in.outH)
+            return false; // (failed at these sizes already)
         if (context_) {
             vkDeviceWaitIdle(device_);
             destroyContext();
         }
-        if (!createContext(in.renderW, in.renderH, in.outW, in.outH)) return false;
+        if (!createContext(in.renderW, in.renderH, in.outW, in.outH)) {
+            failedRenderW_ = in.renderW, failedRenderH_ = in.renderH, failedOutW_ = in.outW, failedOutH_ = in.outH;
+            return false;
+        }
+        failedRenderW_ = failedRenderH_ = failedOutW_ = failedOutH_ = 0;
     }
     auto resource = [](const Fsr4Image& im, int w, int h, uint32_t state) {
         FfxApiResourceDescription d{};

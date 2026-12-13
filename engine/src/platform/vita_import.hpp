@@ -44,6 +44,9 @@ struct Plan {
     }
 };
 inline Bytes read(const fs::path &p) {
+    std::error_code ec;
+    if (!fs::is_regular_file(p, ec)) // (a pipe or device named like a save would block the open)
+        throw Error("Cannot read " + p.filename().u8string());
     std::ifstream f(p, std::ios::binary | std::ios::ate);
     if (!f)
         throw Error("Cannot read " + p.filename().u8string());
@@ -157,7 +160,10 @@ inline std::vector<std::string> party(const Bytes &b, size_t base, int count, bo
             o << ' ' << u16(b, p + 0x30 + size_t(i) * 2);
         const int n = std::max(level - 20, 0);
         const int grow = omega ? n : n * (n + 1) / 2;
-        o << ' ' << i32(b, p + 0xc) - grow * 10;
+        const int64_t hp = int64_t(i32(b, p + 0xc)) - int64_t(grow) * 10; // (in 64 bits: a stored value near INT32_MIN can't overflow)
+        if (hp < INT32_MIN || hp > INT32_MAX)
+            throw Error("Invalid character stats.");
+        o << ' ' << hp;
         for (int offset : {0x16, 0x1c, 0x20, 0x24, 0x28})
             o << ' ' << int(u16(b, p + size_t(offset))) - grow;
         result.push_back(o.str());
@@ -662,8 +668,11 @@ inline std::string thirdGame(const Json &d) {
     static const char *prefix[] = {"t01", "t02", "t03", "t04", "t05", "d01", "d02", "d03", "d04", "d05", "d06", "d07",
                                    "d08", "d09", "d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "e00"};
     static const char *names[] = {"", "NA", "LE", "DA", "EL", "AL", "JO"};
-    int dungeon = int(f["nDungeonNum"].n(-1)), area = int(f["nAreaNum"].n(-1));
-    if (dungeon < 0 || dungeon > 22 || area < 0 || area > 98 || f["vPosition"].array.size() != 3 ||
+    const int64_t dungeon64 = f["nDungeonNum"].n(-1), area64 = f["nAreaNum"].n(-1); // (checked before narrowing: 2^32 + 5 is not map 5)
+    if (dungeon64 < 0 || dungeon64 > 22 || area64 < 0 || area64 > 98)
+        throw Error("Invalid CR3 field or party.");
+    const int dungeon = int(dungeon64), area = int(area64);
+    if ( f["vPosition"].array.size() != 3 ||
         f["qRotation"].array.size() != 4 || sd["main_parties"].array.size() != 5)
         throw Error("Invalid CR3 field or party.");
     auto o = text();
@@ -690,8 +699,14 @@ inline std::string thirdGame(const Json &d) {
     }
     Bag counts;
     for (const Json &item : d["items"].array) {
-        int master = int(item["masterId"].n()), cat = master / 100000;
-        counts[master] += int(item["count"].n());
+        const int64_t master64 = item["masterId"].n(), count = item["count"].n();
+        if (master64 < INT32_MIN || master64 > INT32_MAX)
+            throw Error("Invalid CR3 inventory count.");
+        const int master = int(master64), cat = master / 100000;
+        const int64_t sum = int64_t(counts[master]) + count; // (checked before narrowing, the sum of repeated entries too)
+        if (sum < INT32_MIN || sum > INT32_MAX)
+            throw Error("Invalid CR3 inventory count.");
+        counts[master] = int(sum);
         const std::string tag = item["tag"].s();
         if (cat >= 1 && cat <= 3)
             for (int ch = 1; ch <= 6; ++ch)
@@ -730,7 +745,10 @@ inline std::string thirdGame(const Json &d) {
       << d["usedGP"].n() << ' ' << d["geneStock"].n() << "\ncr3days 0 " << d["vipDays"].n() << ' ' << d["vipTrial"].n()
       << ' ' << d["lastTime"].n() << ' ' << d["cheer"].n() << '\n';
     for (const Json &s : d["itemsheets"].array) {
-        o << "cr3sheet " << s["_id"].s() << ' ' << s["full"].n() << " 0 1 " << s["items"].array.size();
+        const std::string id = s["_id"].s();
+        if (id.empty() || id.find_first_of(std::string(" \t\r\n\0", 5)) != std::string::npos)
+            throw Error("Invalid CR3 item sheet."); // (one word on its record's line, as the reader splits it)
+        o << "cr3sheet " << id << ' ' << s["full"].n() << " 0 1 " << s["items"].array.size();
         for (const Json &v : s["items"].array)
             o << ' ' << v.n() << ' ' << (v.n() > 0);
         o << '\n';
@@ -847,7 +865,8 @@ inline Plan prepare(const std::string &folder, const std::string &game) {
             plan.files = firstGames(manual, omega);
             plan.slots = int(plan.files.size()) - 1;
         }
-        if (fs::exists(file(2)))
+        std::error_code missing;
+        if (fs::exists(file(2), missing)) // (a lookup that fails: no suspend save, not a failed import)
             try {
                 Bytes b = binary(file(2), size);
                 if (second)
@@ -870,6 +889,9 @@ inline std::string unique() {
 inline void write(const fs::path &p, const std::string &s) {
     std::ofstream f(p, std::ios::binary);
     if (!f || !f.write(s.data(), std::streamsize(s.size())) || !f.flush())
+        throw Error("Cannot write imported saves.");
+    f.close(); // (a close that fails - the last bytes not written - fails the import before install publishes it)
+    if (f.fail())
         throw Error("Cannot write imported saves.");
 }
 inline std::string install(const Plan &plan, const std::string &destination) {
@@ -898,9 +920,7 @@ inline std::string install(const Plan &plan, const std::string &destination) {
             (void)data;
             written.push_back(name);
             const auto target = dest / fs::u8path(name);
-            if (existing.count(name))
-                fs::remove(target);
-            fs::rename(stage / fs::u8path(name), target);
+            fs::rename(stage / fs::u8path(name), target); // (over the live file in one step: no moment it is missing)
         }
         fs::remove_all(stage);
         return existing.empty() ? std::string() : backup.u8string();

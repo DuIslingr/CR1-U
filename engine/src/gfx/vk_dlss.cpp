@@ -210,6 +210,8 @@ bool Dlss::evaluate(VkCommandBuffer cmd, const DlssInputs& in) {
             NVSDK_NGX_VULKAN_ReleaseFeature(static_cast<NVSDK_NGX_Handle*>(feature_));
             feature_ = nullptr;
         }
+        if (failedW_ == in.renderW && failedH_ == in.renderH && failedOutW_ == in.outW && failedOutH_ == in.outH && failedQuality_ == q)
+            return false; // (failed at these sizes already)
         NVSDK_NGX_DLSS_Create_Params cp;
         std::memset(&cp, 0, sizeof cp);
         cp.Feature.InWidth = unsigned(in.renderW);
@@ -220,10 +222,12 @@ bool Dlss::evaluate(VkCommandBuffer cmd, const DlssInputs& in) {
         cp.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_MVLowRes; // LDR, unjittered MVs, 0 = near
         NVSDK_NGX_Handle* h = nullptr;
         if (NVSDK_NGX_FAILED(NGX_VULKAN_CREATE_DLSS_EXT1(device_, cmd, 1, 1, &h, params, &cp)) || !h) {
-            problem_ = "DLSS couldn't start at this resolution";
-            SDL_Log("DLSS: %s (%dx%d -> %dx%d)", problem_.c_str(), in.renderW, in.renderH, in.outW, in.outH);
+            // (this size's failure alone: not problem_, which would turn DLSS off at every size until a restart)
+            SDL_Log("DLSS: couldn't start at this resolution (%dx%d -> %dx%d)", in.renderW, in.renderH, in.outW, in.outH);
+            failedW_ = in.renderW, failedH_ = in.renderH, failedOutW_ = in.outW, failedOutH_ = in.outH, failedQuality_ = q;
             return false;
         }
+        failedW_ = failedH_ = failedOutW_ = failedOutH_ = 0, failedQuality_ = -1;
         feature_ = h;
         featureW_ = in.renderW;
         featureH_ = in.renderH;
