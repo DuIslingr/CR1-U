@@ -713,6 +713,7 @@ bool decryptVita(const std::string& from, const std::string& to, std::string* er
     if (f == vitapfs::Failure::None) return true;
     SDL_Log("setup: %s: %s - %s", from.c_str(), vitapfs::failureName(f), image.detail().c_str());
     // (a damaged file, or one that can't be read or written: the files; else the image itself - a wrong key, a part of it missing)
+    if (f == vitapfs::Failure::WriteError) return fail(error, trf("{0}: can't be written", {to}), Failed::CantBeWritten); // (the next folder tried)
     if (f == vitapfs::Failure::Damaged || f == vitapfs::Failure::IoError) return fail(error, tr("its files don't decrypt (a part of the dump missing or damaged?)"));
     return fail(error, tr("its files can't be read with its own work.bin - not a whole NoNpDrm dump"));
 #else

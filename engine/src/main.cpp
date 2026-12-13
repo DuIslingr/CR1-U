@@ -634,9 +634,18 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
         for (const char* kind : {"ios", "android", "vita", "translation"}) {
             const fs::path dir = fs::u8path(folder + kind);
             if (!fs::is_directory(dir, ec)) continue;
+            std::vector<fs::path> setAside; // (<name>.old: the copy there before, set aside while its new one went in)
             for (const fs::directory_entry& e : fs::directory_iterator(dir, ec)) {
                 const std::string name = e.path().filename().u8string();
                 if ((name.size() > 5 && name.compare(name.size() - 5, 5, ".part") == 0) || name == ".unpack" || name == ".addon.part") fs::remove_all(e.path(), ec);
+                else if (name.size() > 4 && name.compare(name.size() - 4, 4, ".old") == 0) setAside.push_back(e.path());
+            }
+            // (cut short between the two renames: the new one not there - the old one back; else it's the leftover)
+            for (const fs::path& o : setAside) {
+                fs::path back = o;
+                back.replace_extension();
+                if (!fs::exists(fs::symlink_status(back, ec))) fs::rename(o, back, ec);
+                else fs::remove_all(o, ec);
             }
         }
         fs::remove_all(fs::u8path(folder + ".picked"), ec);
