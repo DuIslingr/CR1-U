@@ -21,7 +21,8 @@ enum class Failure {
     WrongKey,    // the klicensee isn't this image's (files.db's header doesn't check with it)
     Incomplete,  // a file or folder files.db lists isn't there, or its size isn't
     Damaged,     // a sector's signature doesn't match: the file damaged
-    IoError,     // a file couldn't be read or written
+    IoError,     // a file of the dump couldn't be read
+    WriteError,  // the destination couldn't be made or written (full, read-only): the dump itself is fine
 };
 const char* failureName(Failure f);
 

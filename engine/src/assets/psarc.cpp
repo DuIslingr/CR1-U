@@ -19,7 +19,14 @@ uint64_t be(const uint8_t* p, int n) {
 } // namespace
 
 bool PsarcArchive::open(const std::string& path, std::string* error) {
-    auto fail = [&](const char* why) { if (error) *error = path + ": " + why; entries_.clear(); return false; };
+    // (all of an archive's state from this open: a failed one leaves none of an earlier one - names
+    // that index entries no longer there, block sizes appended to the last archive's)
+    auto fail = [&](const char* why) {
+        if (error) *error = path + ": " + why;
+        entries_.clear(), blockSizes_.clear(), byName_.clear();
+        return false;
+    };
+    entries_.clear(), blockSizes_.clear(), byName_.clear();
 #ifndef CR_HAVE_ZLIB
     (void)path;
     return fail("built without zlib");
@@ -34,10 +41,18 @@ bool PsarcArchive::open(const std::string& path, std::string* error) {
     }
     const uint32_t tocLen = uint32_t(be(h + 12, 4)), entSize = uint32_t(be(h + 16, 4)), count = uint32_t(be(h + 20, 4));
     blockSize_ = uint32_t(be(h + 24, 4));
-    std::vector<uint8_t> toc(tocLen > 32 ? tocLen - 32 : 0);
+    // (the table checked against the file before it is allocated: a short file can name gigabytes; a
+    // block size of 0 sizes no block)
+    const Sint64 fileSize = SDL_GetIOSize(io);
+    if (blockSize_ == 0 || tocLen < 32 || fileSize < 0 || uint64_t(tocLen) > uint64_t(fileSize)) {
+        SDL_CloseIO(io);
+        return fail("bad table of contents");
+    }
+    std::vector<uint8_t> toc(tocLen - 32);
     const bool ok = SDL_ReadIO(io, toc.data(), toc.size()) == toc.size();
     SDL_CloseIO(io);
-    if (!ok || entSize < 30 || size_t(count) * entSize > toc.size()) return fail("bad table of contents");
+    // (entry 0, the manifest, is read below: none is no archive)
+    if (!ok || entSize < 30 || count == 0 || count > toc.size() / entSize) return fail("bad table of contents");
     for (uint32_t i = 0; i < count; ++i) {
         const uint8_t* e = &toc[size_t(i) * entSize];
         entries_.push_back({uint32_t(be(e + 16, 4)), be(e + 20, 5), be(e + 25, 5)});

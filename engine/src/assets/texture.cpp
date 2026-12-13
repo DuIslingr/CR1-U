@@ -206,7 +206,7 @@ bool decodeMct(const std::vector<uint8_t>& file, Image& out, MctInfo* info, std:
         if (!decodeGxt(file, out, error)) return false;
         if (info) {
             *info = MctInfo();
-            info->texId = file[0] == 'M' ? rd16(file.data() + 4) : 0;
+            info->texId = file[0] == 'M' ? int(rd32(file.data() + 4)) : 0; // (a u32, as loadModelPackage's fallback reads it)
             info->width = out.width, info->height = out.height;
         }
         return true;
@@ -232,6 +232,10 @@ bool decodeMct(const std::vector<uint8_t>& file, Image& out, MctInfo* info, std:
 
     const int w = mi.width, ht = mi.height, fmt = mi.format;
     if (w <= 0 || ht <= 0) return fail(error, "bad dimensions");
+    // PVRTC's blocks are twiddled over power-of-two sides (decodePvrtc4): any other size reads blocks
+    // past its payload (12 x 12: block 9 of 9)
+    if ((fmt == kPvrtcRGBA4 || fmt == kPvrtcRGB4 || fmt == kPvrtcRGBA2 || fmt == kPvrtcRGB2) && ((w & (w - 1)) || (ht & (ht - 1))))
+        return fail(error, "PVRTC texture not a power of two in size");
     const size_t pix = pixelBytes(fmt, w, ht);
     if (!pix) return fail(error, "unsupported pixel format");
 
