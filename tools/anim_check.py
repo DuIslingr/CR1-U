@@ -96,20 +96,23 @@ def main():
     base = struct.unpack_from("<I", d, 0)[0]
     fixed = d[base + 8] == 1  # MCM_, u32 version, u8 option: 1 = 16.16 fixed-point reals
     tree = vb = skin = ib = None
-    skin_id, attach_of, figures = None, {}, []
+    skin_id = vb_id = ib_id = None
+    attach_of, figures = {}, []
     for sec, s, size in sections(d, base):
         if sec == 10:  # node deformer: object id -> the node it hangs on (model.cpp readNodeDeformer)
             n = struct.unpack_from("<H", d, s + 16)[0]
             for i in range(n):
                 obj, node = struct.unpack_from("<iH", d, s + 22 + 7 * i)
                 attach_of[obj] = node
-        if sec == 11:  # figure: its id, then the bone deformer it skins with (readFigure)
+        if sec == 11:  # figure: its id, index buffers, vertex buffer, then the bone deformer it skins with (readFigure)
             n = struct.unpack_from("<H", d, s + 16)[0]
-            figures.append((struct.unpack_from("<i", d, s + 8)[0], struct.unpack_from("<i", d, s + 18 + 4 * n + 12)[0]))
+            figures.append((struct.unpack_from("<i", d, s + 8)[0], struct.unpack_from("<i", d, s + 18 + 4 * n + 12)[0],
+                            struct.unpack_from("<i", d, s + 18 + 4 * n)[0], struct.unpack_from("<%di" % n, d, s + 18)))
         if sec == 7 and tree is None:
             tree = parse_tree(d, s, fixed)
         if sec == 1 and vb is None:
             import mcm
+            vb_id = struct.unpack_from("<i", d, s + 8)[0]
             vbd = mcm.read_vertex_buffer(mcm.Reader(d, s))
             raw = hilzw.decode(d, vbd["data_start"] + 32)[0] if vbd["flags"] == 1 else d[vbd["data_start"] + 32:]
             npos = vbd["attrs"][0]["count"]
@@ -118,6 +121,7 @@ def main():
             else:
                 vb = np.frombuffer(raw, "<f4", npos * 3).reshape(-1, 3).astype(float)
         if sec == 2 and ib is None:
+            ib_id = struct.unpack_from("<i", d, s + 8)[0]
             r = s + 16
             comp = d[r]; ptype = d[r + 5]
             nprim, nidx = struct.unpack_from("<HH", d, r + 9)
@@ -160,7 +164,11 @@ def main():
 
     # The skinned figure's attach node (pose.cpp skinMesh: W_anim[node] W_rest[node]^-1 W_rest[attach]):
     # the bind positions are in its space - placed by its rest transform here, identity without one
-    attach = next((attach_of.get(f) for f, bd in figures if bd == skin_id and f in attach_of), None)
+    # (the figure binding the buffers checked here, as model.cpp binds them together - not another sharing the skin)
+    mine = [f for f, bd, v, ibs in figures if bd == skin_id and v == vb_id and ib_id in ibs]
+    if not mine and len([f for f, bd, *_ in figures if bd == skin_id]) == 1:
+        mine = [f for f, bd, *_ in figures if bd == skin_id]
+    attach = next((attach_of[f] for f in mine if f in attach_of), None)
     rest_local = [local_matrix(*r) for r in rest]
     rest_world = worlds(parents, rest_local)
     inv_bind = [np.linalg.inv(w) for w in rest_world]

@@ -802,8 +802,15 @@ public:
             }
             if (!ok(vkQueueSubmit(queue_, 1, &empty, f.fence))) {
                 // (the acquire's semaphore, never waited on, keeps its signal - a later acquire can't be handed it -
-                // so it's made anew as well; either not made: the renderer stopped, not a null handle used next time)
-                vkDeviceWaitIdle(device_);
+                // so it's made anew as well; either not made: the renderer stopped, not a null handle used next time.
+                // The GPU not known idle - what this slot submitted before (MetalFX's batch) may still run -: nothing
+                // remade or reset under it, the renderer stopped instead)
+                if (!ok(vkDeviceWaitIdle(device_))) {
+                    halt("a frame couldn't be submitted, nor the GPU waited for");
+                    cmd_ = VK_NULL_HANDLE;
+                    haveFrame_ = false;
+                    return;
+                }
                 vkDestroyFence(device_, f.fence, nullptr);
                 VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
                 fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;

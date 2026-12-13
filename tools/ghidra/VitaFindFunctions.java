@@ -10,14 +10,22 @@ import java.util.TreeSet;
 
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.lang.Register;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.mem.MemoryBlock;
 
 public class VitaFindFunctions extends GhidraScript {
+    AddressSetView initialized;
+
     boolean prologue(Address a) throws Exception {
-        int h = currentProgram.getMemory().getShort(a) & 0xffff;
+        Memory mem = currentProgram.getMemory();
+        // (a target with no bytes - in an uninitialized block, or its last byte past one's end - is no start, and
+        // skipped rather than stopping the whole run on getShort's MemoryAccessException)
+        if (initialized == null) initialized = mem.getAllInitializedAddressSet();
+        if (!initialized.contains(a, a.add(1))) return false;
+        int h = mem.getShort(a) & 0xffff;
         return (h & 0xfe00) == 0xb400        // push {..} / push {.., lr}
             || h == 0xe92d                   // push.w / stmdb sp!, {..}
             || (h & 0xff80) == 0xb080;       // sub sp, #n
