@@ -75,11 +75,20 @@ bool importCopy(const SetupGame& game, const std::string& picked, const std::str
 // two renames), else removed; and an Android try not made whole - its APK and OBB are one unit, as the check takes them
 // - undone as a whole (android/.replacing names the files it put in where there were none; one it can't undo all of is
 // kept, with what it set aside, for the next start). The setup's own names alone: a player's <name>.old there is
-// theirs, never touched. With the setup's lock held (prepare.lock) - as every setup's writing is, the dropped files'
+// theirs, never touched - but vita/PCSG00457.old, the four trilogy ports' shared name (below). With the setup's lock held (prepare.lock) - as every setup's writing is, the dropped files'
 // installs below too: not while another setup is under way, nor its work in course taken for one cut short.
 // setupCutShort: whether there is something of the kind to put right (looked at alone: nothing written)
 void recoverSetup(const std::string& folder);
 bool setupCutShort(const std::string& folder);
+
+// The Prequel Trilogy's vita/PCSG00457/ can be shared: CR1-U, CRO-U, CR2-U and CR3-U all set theirs up there when their
+// game folders are one (an AppImage's folder, /Applications), each its own folder and program (<dir>/, <dir>.self,
+// <dir>.elf) in it. A Vita setup carries the other games' into its staged PCSG00457.part/ - listed first in
+// vita/PCSG00457.carried - and puts them back if it doesn't take the place; recoverSetup puts back what a run cut short
+// (any port's) listed, and the folder set aside as vita/PCSG00457.old (the four ports' name there - not .cr-setup.old)
+// where none is in its place. vitaHoldsCopy: whether `folder`'s vita/ is there and holds something of this game's -
+// not only a PCSG00457/ without it (the other ports' copies), nor the setup's own leftovers beside it
+bool vitaHoldsCopy(const SetupGame& game, const std::string& folder);
 
 // A NoNpDrm dump copied by hand into the game folder's vita/ (a phone's way: no dialogs there) - its
 // folder as it was dumped (app/, addcont/ beside it), the app folder or ux0 -, its files still

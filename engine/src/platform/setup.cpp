@@ -4,6 +4,7 @@
 #include "platform/setup.hpp"
 #include "platform/dialogs.hpp"
 #include "platform/ui_text.hpp"
+#include "platform/atomic_file.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <sstream>
 #ifdef CR_HAVE_VITA_DECRYPT
@@ -111,16 +113,21 @@ void removeTree(const std::string& dir) {
 // <name>.old, which a player's own copy kept in ios/, android/, vita/ or translation/ may be, and which the setup and
 // its recovery then never touch (still ending in ".old": skipped where the release folders are looked for)
 const char* const kOld = ".cr-setup.old";
+// The one exception: the Prequel Trilogy's vita/PCSG00457/, shared with CRO-U, CR2-U and CR3-U when the game folders
+// are one (an AppImage's folder, /Applications). They set it aside as plain vita/PCSG00457.old, and this port does
+// too there - that exact name, nothing broader -, so a run of any of them cut short between publishDir's two renames
+// leaves the shared folder where the other three look for it (installVita, recoverSetup: kTrilogyOld)
+const char* const kTrilogyOld = ".old";
 
 // `part` (a finished copy, checked) put in place as `done`: the copy there before set aside as <done>.cr-setup.old/
-// until the new one is there - put back when the rename fails -, then removed; never a failure that leaves neither.
-// A <done>.cr-setup.old/ there already is a run cut short's: without its <done>/ (stopped between the two renames)
-// the only copy there - put back first, not removed -; beside it, the leftover of one that finished. False: `part`
-// left where it is, for the caller to remove
-bool publishDir(const std::string& part, const std::string& done) {
+// (`aside`: the trilogy's shared folder's kTrilogyOld) until the new one is there - put back when the rename fails -,
+// then removed; never a failure that leaves neither. A <done>.cr-setup.old/ there already is a run cut short's:
+// without its <done>/ (stopped between the two renames) the only copy there - put back first, not removed -; beside
+// it, the leftover of one that finished. False: `part` left where it is, for the caller to remove
+bool publishDir(const std::string& part, const std::string& done, const char* aside = kOld) {
     std::string d = done;
     while (d.size() > 1 && (d.back() == '/' || d.back() == '\\')) d.pop_back();
-    const std::string old = d + kOld;
+    const std::string old = d + aside;
     if (isDir(old) && !exists(d) && !SDL_RenamePath(old.c_str(), d.c_str())) return false; // (not put back: not risked)
     const bool had = isDir(done);
     if (isDir(old)) removeTree(old);
@@ -1073,6 +1080,93 @@ bool findVitaInstall(const std::string& picked, const SetupGame& g, VitaInstall&
     return false;
 }
 
+// ---- the Prequel Trilogy's vita/PCSG00457/, shared: CR1-U, CRO-U, CR2-U and CR3-U set theirs up in the same one when
+// their game folders are one (an AppImage's folder, /Applications), each game's folder and program side by side in it.
+// What the four ports leave on disk is the same (CRO-U c2ec6c4, e7951c1, e8302cb; CR3-U 5239fed, c86ac8b, 3c9d92f):
+// a setup carries the other games' entries into its staged PCSG00457.part/ before it publishes, having listed them in
+// vita/PCSG00457.carried first; a run cut short - any port's - is put right by putting back what that list names, and
+// the copy there set aside as PCSG00457.old (kTrilogyOld) is put back where none is in its place
+
+// (the Prequel Trilogy's games: their folders and programs side by side in its PCSG00457/ - CR1 itself too)
+const char* const kGames[] = {"CR1", "CRO", "CR2", "CR3"};
+// a trilogy game's own entries in PCSG00457/: its folder, its program, the program decrypted beside it
+std::vector<std::string> trilogyEntries(const std::string& game) { return {game, game + ".self", game + ".elf"}; }
+std::vector<std::string> otherTrilogyEntries(const std::string& tri) { // (the other games' - "": every game's)
+    std::vector<std::string> out;
+    for (const char* other : kGames)
+        if (tri != other)
+            for (const std::string& e : trilogyEntries(other)) out.push_back(e);
+    return out;
+}
+std::string noSlash(std::string p) { // (a link's own path: "link/" would be its target)
+    while (p.size() > 1 && (p.back() == '/' || p.back() == '\\')) p.pop_back();
+    return p;
+}
+bool present(const std::string& p) { // (there - a link too, never followed)
+    std::error_code ec;
+    return std::filesystem::exists(std::filesystem::symlink_status(fsPath(noSlash(p)), ec));
+}
+bool realDir(const std::string& p) { // (a folder, not a link to one)
+    std::error_code ec;
+    return std::filesystem::is_directory(std::filesystem::symlink_status(fsPath(noSlash(p)), ec));
+}
+// the trilogy's folder (`done`) as a run cut short between publishDir's two renames set it aside: PCSG00457.old (the
+// four ports' name, this one's too now), else an earlier CR1-U's PCSG00457.cr-setup.old - "" none. Those two names alone
+std::string trilogyAside(const std::string& done) {
+    for (const char* tail : {kTrilogyOld, kOld})
+        if (isDir(noSlash(done) + tail)) return noSlash(done) + tail + "/";
+    return {};
+}
+
+// The carry's list, beside the trilogy's folder (never in the staged copy: a publish would take it along): the
+// entries about to be moved into it, one a line, written before the first - the four ports write and read it alike
+std::string carriedList(const std::string& done) { return noSlash(done) + ".carried"; }
+std::vector<std::string> readCarried(const std::string& done) {
+    std::vector<std::string> out;
+    std::ifstream f(fsPath(carriedList(done)));
+    const std::vector<std::string> all = otherTrilogyEntries("");
+    for (std::string line; std::getline(f, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (std::find(all.begin(), all.end(), line) != all.end()) out.push_back(line); // (only a trilogy entry's name)
+    }
+    return out;
+}
+bool writeCarried(const std::string& done, const std::vector<std::string>& entries) {
+    std::string text;
+    for (const std::string& e : entries) text += e + "\n";
+    return crstorage::replaceFile(carriedList(done), text);
+}
+
+// The other games' entries a trilogy setup carried into its staged copy (`part`) put back: into `done` - the copy set
+// aside (trilogyAside) where publishDir couldn't put that back -, made anew where neither is there. False: one couldn't
+// go back (`part` is then kept, not removed: nothing lost). `anyPort`: a staged copy a cut-short run left - this port's
+// or another's, whose carried games may include CR1: only what its list names, and only where that place is empty (a
+// carried one was moved out of it; one whose place is taken is that run's new copy, dropped with `part`). No list:
+// nothing was carried - its staged copy, partial perhaps, is never put in place
+bool putCarriedBack(const std::string& part, const std::string& done, const std::string& tri, bool anyPort = false) {
+    std::string to = done;
+    if (!realDir(done))
+        if (const std::string aside = trilogyAside(done); !aside.empty() && realDir(aside)) to = aside;
+    std::vector<std::string> left;
+    for (const std::string& e : anyPort ? readCarried(done) : otherTrilogyEntries(tri))
+        if (present(part + e) && !(anyPort && realDir(to) && present(to + e))) left.push_back(e);
+    if (left.empty()) return SDL_RemovePath(carriedList(done).c_str()), true;
+    if (!realDir(to) && (present(done) || !SDL_CreateDirectory(done.c_str()))) to.clear();
+    bool all = !to.empty();
+    for (const std::string& e : left)
+        all = all && !present(to + e) && SDL_RenamePath((part + e).c_str(), (to + e).c_str());
+    if (!all) SDL_Log("setup: the other games' parts carried into %s couldn't all go back to %s - kept there", part.c_str(), done.c_str());
+    else SDL_RemovePath(carriedList(done).c_str());
+    return all;
+}
+// The same for a game folder's vita/ (`v`), as a recovery finds it: false - not all back, PCSG00457.part to be kept.
+// No staged copy: a list left beside the folder is stale (nothing can be carried but into one) - gone
+bool uncarryTrilogy(const std::string& v) {
+    const std::string part = v + "PCSG00457.part/", done = v + "PCSG00457/";
+    if (!realDir(part)) return SDL_RemovePath(carriedList(done).c_str()), true;
+    return putCarriedBack(part, done, "", true);
+}
+
 // The Vita release found (`in`) installed into <r>vita/<id>/ - the trilogy's PCSG00457/: a dump's
 // decrypted, else copied (the trilogy's own files and this game's folder, not the other games'), the
 // trilogy's add-on (this game's data) merged into this game's folder, its program decrypted beside it
@@ -1080,11 +1174,17 @@ bool findVitaInstall(const std::string& picked, const SetupGame& g, VitaInstall&
 // says, else `notGame`: not the game as the port reads it)
 int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r, std::string& dest, std::string& why, bool& notGame) {
     const std::string tri = g.trilogyDir, name = in.trilogy ? "PCSG00457" : g.vitaId;
-    static const char* const kGames[] = {"CR1", "CRO", "CR2", "CR3"}; // (the Prequel Trilogy's - CR3 itself too)
     const std::string v = r + "vita/", part = v + name + ".part/", done = v + name + "/";
     why.clear(), notGame = false; // (this folder's try: not what an earlier folder's said)
     if (!isDir(v) && !SDL_CreateDirectory(v.c_str())) return 0;
-    if (isDir(part)) removeTree(part);
+    if (isDir(part)) { // (one a run cut short left - any port's: the other games' parts carried into it back first)
+        if (in.trilogy && realDir(part) && !putCarriedBack(part, done, tri, true)) return 0;
+        removeTree(part);
+    }
+    // (the trilogy's copy set aside by a run cut short - any port's -, none in its place: back first, as publishDir would
+    // put it - before the carry below, so the other games' parts in it go along rather than with the set-aside copy)
+    if (in.trilogy && !present(done))
+        if (const std::string aside = trilogyAside(done); !aside.empty() && !SDL_RenamePath(noSlash(aside).c_str(), noSlash(done).c_str())) return 0;
     { // (room for it: the decrypted copy - the add-on's too - beside what it is decrypted from)
         const uint64_t need = treeBytes(in.root) + (in.addon.empty() ? 0 : treeBytes(in.addon));
         std::error_code ec;
@@ -1101,9 +1201,8 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
             good = decryptVita(in.root, part, &why, [&](double x) { bar.show(x); });
         }
         if (!good) return removeTree(part), lastFailed() == Failed::CantBeWritten ? 0 : (notGame = true, -1);
-        if (in.trilogy)
-            for (const char* other : kGames)
-                if (tri != other) removeTree(part + other + "/"), SDL_RemovePath((part + other + ".self").c_str());
+        if (in.trilogy) // (the dump's other games: never in this game's staged copy - the ones set up there are carried)
+            for (const std::string& e : otherTrilogyEntries(tri)) removeTree(part + e);
     } else {
         Progress bar(g.title, tr("Copying the Vita release ..."));
         Copier copy{[&](double x) { bar.show(x); }, treeBytes(in.root)}; // (the trilogy's other games left: the bar ends short)
@@ -1120,8 +1219,8 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
                     Ctx& x = *static_cast<Ctx*>(user);
                     const std::string p = std::string(parent) + n, s = n;
                     if (!x.only.empty())
-                        for (const char* other : kGames)
-                            if (x.only != other && (s == other || s == std::string(other) + ".self")) return SDL_ENUM_CONTINUE;
+                        for (const std::string& e : otherTrilogyEntries(x.only))
+                            if (s == e) return SDL_ENUM_CONTINUE;
                     x.ok = isDir(p) ? x.c->tree(withSlash(p), x.part + s) : x.c->file(p, x.part + s);
                     return x.ok ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
                 },
@@ -1168,7 +1267,30 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
     }
     // (checked before the copy there before is touched: one the port doesn't read leaves that one as it was)
     if (!g.vitaOk(in.trilogy ? part + tri + "/" : part) && !g.vitaOk(part)) return removeTree(part), notGame = true, -1;
-    if (!publishDir(part, done)) return removeTree(part), 0;
+    // (the trilogy's folder can be shared - CRO-U, CR2-U and CR3-U set theirs up in the same <r>vita/PCSG00457/ when the
+    // game folders are one: their games and programs go along into the new copy, and back if it doesn't take the place.
+    // A link there is replaced as a link: what it points to is left as it is)
+    bool carried = true;
+    if (in.trilogy) {
+        std::vector<std::string> moving;
+        if (realDir(done))
+            for (const std::string& e : otherTrilogyEntries(tri))
+                if (present(done + e)) moving.push_back(e);
+        // (listed before the first is moved: a recovery after a cut-short run puts back what is on it, nothing else.
+        // Nothing to move: no list either - one an earlier run couldn't remove would be read against this run's .part)
+        const std::string list = carriedList(done);
+        if (moving.empty() ? !SDL_RemovePath(list.c_str()) && present(list) : !writeCarried(done, moving)) return removeTree(part), 0;
+        for (const std::string& e : moving)
+            if (carried) {
+                if (present(part + e)) removeTree(part + e); // (never the dump's: the copy set up there is that game's)
+                carried = SDL_RenamePath((done + e).c_str(), (part + e).c_str());
+            }
+    }
+    if (!carried || !publishDir(part, done, in.trilogy ? kTrilogyOld : kOld)) { // (the one there before kept until this one is in place)
+        if (!in.trilogy || putCarriedBack(part, done, tri)) removeTree(part);
+        return 0;
+    }
+    if (in.trilogy) SDL_RemovePath(carriedList(done).c_str()); // (in place, the carried with it: the list done with)
     dest = in.trilogy ? done + tri + "/" : done;
     return 1;
 }
@@ -1811,6 +1933,11 @@ bool setupCutShort(const std::string& folder) {
         if (exists(dir + kReplacing)) return true;
         for (const std::string& n : namesIn(dir))
             if (namedEnding(n, kOld) || halfMade(dir, n, std::strcmp(kind, "android") == 0)) return true;
+        // (the trilogy's shared folder: a carry's list left, or its copy set aside as PCSG00457.old - kTrilogyOld, that
+        // name alone - with none in its place)
+        if (std::strcmp(kind, "vita") == 0 &&
+            (present(dir + "PCSG00457.carried") || (isDir(dir + "PCSG00457" + kTrilogyOld) && !present(dir + "PCSG00457"))))
+            return true;
     }
     return false;
 }
@@ -1821,8 +1948,12 @@ void recoverSetup(const std::string& folder) {
         const std::string dir = withSlash(folder) + kind + "/";
         if (!isDir(dir)) continue;
         const std::vector<std::string> names = namesIn(dir);
+        // (the trilogy's shared vita/PCSG00457/: what a cut-short trilogy setup - this port's or CRO-U's, CR2-U's,
+        // CR3-U's - carried into its staged PCSG00457.part/, as its PCSG00457.carried names it, put back first - CR1's own
+        // too, which another port's run may have carried; where it can't all go back, that .part is kept, not swept)
+        const bool vita = std::strcmp(kind, "vita") == 0, uncarried = !vita || uncarryTrilogy(dir);
         for (const std::string& n : names) // (its half-made folders and files)
-            if (halfMade(dir, n, std::strcmp(kind, "android") == 0)) removeTree(dir + n);
+            if (halfMade(dir, n, std::strcmp(kind, "android") == 0) && (uncarried || n != "PCSG00457.part")) removeTree(dir + n);
         // (an Android try cut short, not made whole: undone as one - each file it set aside put back over its
         // replacement, each it put in where there was none gone - before its .replacing goes, so a stop in here does it
         // again. One that can't be read, or a file that can't be put back or removed: the journal kept, and with it
@@ -1856,7 +1987,33 @@ void recoverSetup(const std::string& folder) {
             if (!exists(back)) SDL_RenamePath(old.c_str(), back.c_str());
             else removeTree(old);
         }
+        // (the trilogy's folder set aside as vita/PCSG00457.old - the four ports' name for it there, kTrilogyOld; that
+        // exact name, no other <name>.old - by a run of any of them cut short between its two renames: put back where
+        // no PCSG00457 is in its place. Beside one, it is left as it is: the next Vita setup's publishDir takes it, as
+        // the other ports' do)
+        if (vita)
+            if (const std::string old = dir + "PCSG00457" + kTrilogyOld, back = dir + "PCSG00457"; isDir(old) && !present(back))
+                SDL_RenamePath(old.c_str(), back.c_str());
     }
+}
+
+bool vitaHoldsCopy(const SetupGame& g, const std::string& folder) {
+    const std::string v = withSlash(folder) + "vita/";
+    if (!isDir(v)) return false;
+    if (!*g.trilogyDir) return true;
+    bool others = false, more = false; // (the trilogy's folder without this game in it; anything else)
+    for (const std::string& n : namesIn(v)) {
+        // (the dot files - .unpacked, .unpack/ - and the trilogy setup's own leftovers beside its folder aren't a copy)
+        if (n.empty() || n[0] == '.' || n == "PCSG00457.part" || n == "PCSG00457.carried" || n == std::string("PCSG00457") + kTrilogyOld ||
+            n == std::string("PCSG00457") + kOld)
+            continue;
+        const std::string t = v + n + "/";
+        bool own = false;
+        for (const std::string& x : trilogyEntries(g.trilogyDir)) own = own || present(t + x);
+        if (n == "PCSG00457" && realDir(t) && !own) others = true;
+        else more = true;
+    }
+    return more || !others;
 }
 
 namespace {

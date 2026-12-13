@@ -597,6 +597,15 @@ struct PrepareLock {
     }
 };
 
+// a Vita copy of this game in a game folder's vita/ - not the Prequel Trilogy's PCSG00457/ alone, the other ports' games
+// in it (CRO-U's, CR2-U's, CR3-U's: one game folder, an AppImage's, /Applications)
+bool vitaInPlace() {
+    const cr::SetupGame g = crSetupGame();
+    for (const std::string& f : cr::gameFolders())
+        if (cr::vitaHoldsCopy(g, f)) return true;
+    return false;
+}
+
 // what a copy is, as prepared.txt keeps it: its path, and a file's size and time - a folder's, what is in it at the top
 // (each one's name, size and time: other contents put at the same path are another copy, set up again) - not the
 // setup's own there (the game folder picked: its prepared.txt, rewritten after this is read, prepare.lock, .picked/,
@@ -644,7 +653,7 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
     std::string was;
     if (char* text = static_cast<char*>(SDL_LoadFile(doneFile.c_str(), nullptr))) was = text, SDL_free(text);
     const char* noArgs[] = {"chaosrings"};
-    const bool inPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || !cr::releaseFolders("vita").empty() || !cr::releaseFolders("android").empty();
+    const bool inPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || vitaInPlace() || !cr::releaseFolders("android").empty();
     const std::string identity = copy ? copyIdentity(copy) : std::string();
     std::string error;
     if (!was.empty() && inPlace && (!copy || was == identity)) return 0;
@@ -668,7 +677,7 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
     if (!cr::importCopy(crSetupGame(), copy, folder, got, why, notACopy, progress)) {
         // (a failed pick - not a copy, a broken archive - puts nothing in place: what was set up before is left set up,
         // its marker as it was, when it still is)
-        const bool still = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || !cr::releaseFolders("vita").empty() || !cr::releaseFolders("android").empty();
+        const bool still = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || vitaInPlace() || !cr::releaseFolders("android").empty();
         if (!was.empty() && !pending && still && crstorage::replaceFile(doneFile, was, &error)) return -1;
         if (!was.empty() && !(pending && still)) SDL_RemovePath(doneFile.c_str());
         return -1;
@@ -1085,7 +1094,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
             if (cr::setupScripted()) { // (a test's: the setup alone - whether a start finds the copy now)
                 const char* noArgs[] = {argv[0]};
                 const std::string d = cr::findDataDir(1, const_cast<char**>(noArgs));
-                const bool found = !d.empty() || !cr::releaseFolders("android").empty() || !cr::releaseFolders("vita").empty();
+                const bool found = !d.empty() || !cr::releaseFolders("android").empty() || vitaInPlace();
                 SDL_Log("setup: the game: %s", found ? (d.empty() ? "android/ or vita/" : d.c_str()) : "(none)");
                 return found ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
             }
