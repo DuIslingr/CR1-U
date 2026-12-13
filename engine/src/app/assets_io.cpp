@@ -61,7 +61,7 @@ bool isModelFile(const App& app, const std::string& name) {
         if (!(app.vitaOnly ? app.vita.read(name, f) : app.android.read(name, f)) || f.size() < 8) return false;
         uint32_t off = 0;
         std::memcpy(&off, f.data(), 4);
-        return off + 4 <= f.size() && std::memcmp(&f[off], "MCM_", 4) == 0;
+        return off <= f.size() - 4 && std::memcmp(&f[off], "MCM_", 4) == 0; // (f.size() >= 8: no wrap, as off + 4 could)
     }
     const std::string path = app.dataDir + name;
     SDL_IOStream* io = SDL_IOFromFile(path.c_str(), "rb");
@@ -315,7 +315,8 @@ bool openFanTranslation(App& app, const std::string& path) {
     std::error_code ec;
     std::string error;
     if (loose) { // every file of the folder sys.evt is in (and below it): its .evt, its .gxt art
-        const std::filesystem::path dir = std::filesystem::u8path(found).parent_path();
+        std::filesystem::path dir = std::filesystem::u8path(found).parent_path();
+        if (dir.empty()) dir = "."; // (a bare sys.evt: the working folder's)
         std::filesystem::recursive_directory_iterator it(dir, std::filesystem::directory_options::skip_permission_denied, ec), end;
         for (; it != end && !ec; it.increment(ec)) {
             if (it.depth() >= 4) it.disable_recursion_pending();
@@ -358,8 +359,10 @@ bool openVita(App& app, const std::string& path) {
     for (const char* rel : {"", "/CR1/resources/cr1.psarc", "/resources/cr1.psarc", "/cr1.psarc"})
         if (app.vita.open(root + rel, &err)) {
             const std::string p = root + rel; // the sound folder sits beside resources/
-            const size_t res = p.rfind("/resources/");
-            root = res == std::string::npos ? p.substr(0, p.rfind('/')) : p.substr(0, res);
+            size_t res = p.rfind("/resources/");
+            if (res == std::string::npos) res = p.rfind("\\resources\\"); // (a Windows path to the archive itself)
+            const size_t slash = p.find_last_of("/\\");
+            root = res != std::string::npos ? p.substr(0, res) : slash != std::string::npos ? p.substr(0, slash) : "."; // (a bare cr1.psarc: the working folder)
             break;
         }
     if (!app.vita.isOpen()) {
@@ -417,6 +420,16 @@ void vitaAudio(App& app) {
 }
 
 
+// settings.ini written (saveMix), and whether it was: a folder's "next start" note only once it is (nothing to
+// write in the tests' and captures' runs)
+static bool settingsWritten(const App& app) {
+    if (!app.persist) return true;
+    std::string error;
+    if (crstorage::replaceFile(settingsPath(), settingsText(app), &error)) return true;
+    SDL_Log("settings: %s", error.c_str());
+    return false;
+}
+
 // Options' Vita Assets: the folder dialog answers on its own thread; the menu takes it next frame
 std::mutex vitaPickMutex;
 std::string vitaPicked;
@@ -446,9 +459,10 @@ void takeVitaFolder(App& app) {
     for (const char* rel : {"", "/CR1/resources/cr1.psarc", "/resources/cr1.psarc", "/cr1.psarc"})
         if ((found = probe.open(path + rel))) break;
     if (!found) { app.vitaNote = "No Vita data (CR1/resources/cr1.psarc) in that folder"; return; }
+    const std::string was = app.vitaPath;
     app.vitaPath = path;
+    if (!settingsWritten(app)) { app.vitaPath = was, app.vitaNote = "settings.ini couldn't be written - choose the folder again"; return; }
     app.vitaNote = path == app.vitaLoaded ? "In use" : "Used from the next start: " + path;
-    saveMix(app);
 }
 
 // The game's own expansion file in `path` (a folder, or the .obb itself) and the APK (or
@@ -458,7 +472,10 @@ bool findAndroid(const std::string& path, cr::ObbArchive& out, std::string* erro
     std::string dir = path, obb;
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     SDL_PathInfo info;
-    if (SDL_GetPathInfo(dir.c_str(), &info) && info.type == SDL_PATHTYPE_FILE) obb = dir, dir = dir.substr(0, dir.rfind('/'));
+    if (SDL_GetPathInfo(dir.c_str(), &info) && info.type == SDL_PATHTYPE_FILE) { // (its folder: a bare name's the working one)
+        const size_t slash = dir.find_last_of("/\\");
+        obb = dir, dir = slash == std::string::npos ? std::string(".") : dir.substr(0, slash);
+    }
     int count = 0;
     char** files = SDL_GlobDirectory(dir.c_str(), "*", 0, &count);
     std::vector<std::string> tables;
@@ -536,9 +553,10 @@ void takeAndroidFolder(App& app) {
     cr::ObbArchive probe;
     std::string err;
     if (!findAndroid(path, probe, &err)) { app.androidNote = err; return; }
+    const std::string was = app.androidPath;
     app.androidPath = path;
+    if (!settingsWritten(app)) { app.androidPath = was, app.androidNote = "settings.ini couldn't be written - choose the folder again"; return; }
     app.androidNote = path == app.androidLoaded ? "In use" : "Used from the next start: " + path;
-    saveMix(app);
 }
 
 
@@ -910,7 +928,13 @@ char* loadSettingsFile(size_t* size) {
         size_t at = 0; // (the line it's on: the first, or one after a line break)
         if (all.compare(0, head.size(), head) != 0 && (at = all.find("\n" + head)) != std::string::npos) ++at;
         if (at == std::string::npos) all += head + value + "\n";
-        else all.replace(at, std::min(all.find('\n', at), all.size()) - at, head + value);
+        else {
+            all.replace(at, std::min(all.find('\n', at), all.size()) - at, head + value);
+            // any later line of the same key gone, so the value set is the one whichever line a reader takes
+            // (storedSetting the last, SDL_strstr the first)
+            for (size_t more = all.find("\n" + head, at); more != std::string::npos; more = all.find("\n" + head, more))
+                all.erase(more + 1, std::min(all.find('\n', more + 1), all.size() - 1) - more);
+        }
     }
     char* out = static_cast<char*>(SDL_malloc(all.size() + 1));
     SDL_memcpy(out, all.c_str(), all.size() + 1);
@@ -963,13 +987,15 @@ void loadMix(App& app) {
         const char* keys[4] = {"master=", "music=", "effects=", "voice="};
         for (int i = 0; i < 4; ++i)
             if (const char* at = SDL_strstr(text, keys[i])) // (the gauges' steps of 10: an older file's 5s rounded up)
-                *fields[i] = std::clamp((SDL_atoi(at + SDL_strlen(keys[i])) + 5) / 10 * 10, 0, 100);
+                *fields[i] = (std::clamp(SDL_atoi(at + SDL_strlen(keys[i])), 0, 100) + 5) / 10 * 10; // (clamped first: no overflow)
         if (const char* at = SDL_strstr(text, "language=")) app.language = std::clamp(SDL_atoi(at + 9), 0, cr::kLanguages - 1);
         if (const char* at = SDL_strstr(text, "ui_lang=")) app.uiLang = std::string(at + 8, std::strcspn(at + 8, "\r\n"));
         if (app.uiLang.empty()) app.uiLang = "auto";
-        if (const char* at = SDL_strstr(text, "\ncheats=")) { // (Options' Cheats: hp,mp,oz,first strike,no battles,one hit,exp,full break)
+        // (Options' Cheats: hp,mp,oz,first strike,no battles,one hit,exp,full break - a line's own, the first too: --set's alone)
+        if (const char* at = SDL_strncmp(text, "cheats=", 7) == 0 ? text : SDL_strstr(text, "\ncheats=")) {
+            if (*at == '\n') ++at;
             int c[8] = {0, 0, 0, 0, 0, 0, 1, 0};
-            if (std::sscanf(at + 8, "%d,%d,%d,%d,%d,%d,%d,%d", &c[0], &c[1], &c[2], &c[3], &c[4], &c[5], &c[6], &c[7]) >= 6) {
+            if (std::sscanf(at + 7, "%d,%d,%d,%d,%d,%d,%d,%d", &c[0], &c[1], &c[2], &c[3], &c[4], &c[5], &c[6], &c[7]) >= 6) {
                 App::Cheats& ch = app.cheats;
                 ch.hp = c[0], ch.mp = c[1], ch.oz = c[2], ch.firstStrike = c[3], ch.noEncounters = c[4], ch.oneHit = c[5];
                 ch.fullBreak = c[7] != 0;
@@ -1051,11 +1077,7 @@ std::string settingsText(const App& app) {
     return all;
 }
 
-void saveMix(const App& app) {
-    if (!app.persist) return;
-    std::string error;
-    if (!crstorage::replaceFile(settingsPath(), settingsText(app), &error)) SDL_Log("settings: %s", error.c_str());
-}
+void saveMix(const App& app) { settingsWritten(app); }
 
 
 } // namespace crapp
