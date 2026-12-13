@@ -1,46 +1,58 @@
-# CR1-U v0.7.4
+# CR1-U v0.7.5
 
-The port's own menus in nine languages, the fan translation as plain files, a camera cutout fix for
-Android, and fixes for the crystal puzzle rooms and the boot logos. Everything in the v0.7.0 to
-v0.7.3 notes still applies.
+RecompLauncher support, a portable folder by default, smoother Camp and battle movement, a Quit
+Game choice, and setup and desktop fixes. Everything in the v0.7.0 to v0.7.4 notes still applies.
 
 ## What's new
 
-- **Menu Language** (*Options > Game*): the port's own text (the Options pages, the setup, the Vita
-  import) in English, Japanese, French, German, Spanish, Simplified and Traditional Chinese, Korean
-  or Russian. *Auto* follows the game's text language, and the fan translation's language while it
-  is chosen. The Russian wording is metastigma's; the others are machine translations, not yet
-  reviewed, so corrections are welcome. A `lang/<code>.po` file in the game folder or the profile
-  folder is used over the built-in one, so you can fix or add a language yourself.
-- **The fan translation as plain files:** besides a rePatch's `cr1.psarc`, CR1-U now takes the
-  translated files themselves (`sys.evt`, the areas' `.evt`, any `.gxt` art) in
-  `translation/<code>/`, for example `translation/ru/`. Dropping a `.zip` of them on the setup works
-  too. A line the translation doesn't have shows the game's English instead of nothing.
-- **Camera Cutout: Black Bars.** A third choice next to *Avoid* and *Ignore*: the whole picture is
-  boxed inside the safe area, with black beside the notch or camera hole.
+- **RecompLauncher:** CR1-U is in RecompLauncher's catalog, with its Easy Setup (pick your copy
+  once and the launcher sets it up), the game's settings on its page, and your saves backed up.
+  Under the launcher everything (the copy, saves, settings, the log) stays in its data folder.
+  Every desktop download carries `recomplauncher.json` for it.
+- **Portable by default:** your saves, `settings.ini`, the log and the pipeline cache go in a
+  `user/` folder beside the program. Where that folder can't be written (a system install), and
+  for the AppImage, a macOS app and phones, they go in your per-user folder as before. The first
+  portable start copies the saves and settings of an earlier install (the originals stay where
+  they were). `--portable`, `--per-user` and `--user-dir <folder>` choose for yourself.
+- **Command line:** `--help` lists the options; `--set <key>=<value>` changes a `settings.ini`
+  setting for one run without saving it; `--width` / `--height` beside `--resolution`;
+  `--game <copy>` and `--prepare` set up a copy without a window. `--prepare` exits 0 when set up,
+  1 when it failed, 2 for bad arguments or a file that isn't a copy of the game, 3 when cancelled.
+- **Smoother movement:** between the game's 20 steps a second, the Camp's windows, its list
+  scrolling, the battle menus and the left-hand HUD now move smoothly at higher frame rates, and a
+  battle move's loop blends back to its start, so wings and weapons no longer snap each loop.
+- **Text Outline** (*Options > Graphics*): *Fixed* (the default) draws one smooth outline round the
+  text; *Original* keeps the game's eight offset copies. The Options row bars lost the hairline
+  seam through their fades.
+- **Quit Game** (desktop): a last row on the Options' first page and a fourth plate on the title
+  screen, both asking first.
+- **SDL 3.5.0** on every platform, so every controller is handled the same way everywhere (it was
+  Windows only, for the Flydigi Vader 4 Pro).
 
 ## Fixed
 
-- **Crystal puzzle rooms:** tapping a block (to teleport, or for toughness and pyrokinesis) did
-  nothing, by touch or by mouse. Any touch also started the on-screen pad, which swallowed the tap.
-  Now the pad only takes over once it is moved or held, as in the original
-  ([#6](https://github.com/DuIslingr/CR1-U/issues/6)).
-- **The notch on Android:** on some phones the interface wasn't moved clear of the notch or camera
-  hole with *Avoid* on, because Android never told SDL where the cutout was. CR1-U now asks Android
-  for the cutout itself, from Android 9 on.
-- **Boot logos with the fan translation:** the Square Enix and Media.Vision logos were drawn small
-  and off-centre when the Russian translation was chosen. They're centred again
-  ([#5](https://github.com/DuIslingr/CR1-U/issues/5)).
-- **Linux, AMD:** FSR 4 is about 0.3 ms faster at 4K on RADV.
+- **Setup:** a tiny, cut or broken archive (zip, APK or `.ipa`) no longer crashes the setup, and a
+  wrong pick no longer loses a copy already set up.
+- **Android:** the app now carries its real version (it said 1.0 whatever the release;
+  [#9](https://github.com/DuIslingr/CR1-U/issues/9)).
+- **Camp:** going Back from Equip's or Status's member choice leaves the face boards where they
+  are, instead of sliding them out and in again, as in the original.
+- **Window title:** plain "Chaos Rings" in play; the map and camera status were showing in the
+  title bar (seen in a Steam Deck's Desktop Mode).
+- **Desktop:** the window no longer flashes at its default size before your saved video settings;
+  F11 and Alt+Enter switch fullscreen for this session only, leaving the Options' choice saved.
+- **Options look:** with keys or a pad, the rows and gauges are drawn as on the Vita (the cursor
+  row white, the others grey); a fan translation is listed by its own name ("Русский").
+- **Texture Filtering: Sharp** now applies only to the world, not to the menus' art.
+- A `settings.ini` setting on the file's first line is read again.
 
 ### Thanks
 
-- [metastigma](https://github.com/metastigma) asked for the Menu Language and the plain-file
-  translation ([CRO-U #10](https://github.com/DuIslingr/CRO-U/issues/10),
-  [CRO-U #11](https://github.com/DuIslingr/CRO-U/issues/11)), wrote the Russian menu text, and
-  reported the logos ([#5](https://github.com/DuIslingr/CR1-U/issues/5)).
-- [aspendable](https://github.com/aspendable) reported the puzzle rooms
-  ([#6](https://github.com/DuIslingr/CR1-U/issues/6)), and an Android player reported the notch.
+- [Xarishark](https://github.com/Xarishark) for the RecompLauncher support
+  ([#8](https://github.com/DuIslingr/CR1-U/pull/8)).
+- [metastigma](https://github.com/metastigma) for the gradient and Text Outline work, the smoother
+  Camp and battle movement, and the face-board fix (all from their
+  [CRO-U fork](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4)).
 
 ### Not reproduced yet
 
