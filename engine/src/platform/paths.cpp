@@ -29,7 +29,8 @@ bool looksLikeData(const std::string& dir) {
 }
 
 // the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.part (an
-// unpacking or copy under way, or cut short) and <name>.old (the copy it replaces, set aside till the new one is in)
+// unpacking or copy under way, or cut short) and <name>.cr-setup.old (the copy it replaces, set aside till the new one
+// is in) - any <name>.old skipped as well, a player's own set-aside copy among them
 std::vector<std::string> subfolders(const std::string& dir) {
     std::vector<std::string> out;
     int count = 0;

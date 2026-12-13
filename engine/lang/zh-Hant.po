@@ -86,6 +86,11 @@ msgid ""
 msgstr "Vita 存檔已複製，但無法用它們產生遊戲存檔。仍在使用你之前的存檔；請重新匯入。"
 
 #: src/app/scene_fx.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr "無法用 Vita 存檔產生遊戲存檔，且被取代的檔案未能全部還原：它們的副本位於存檔資料夾中的 vita-backup 資料夾。"
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "文字語言"
 

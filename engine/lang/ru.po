@@ -87,6 +87,12 @@ msgstr ""
 "Сохранения Vita скопированы, но создать из них сохранение игры не удалось. По-прежнему используется прежнее сохранение; попробуйте импортировать ещё раз."
 
 #: src/app/scene_fx.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"Не удалось создать сохранение игры из сохранений Vita, и заменённые файлы не удалось вернуть полностью: их копии находятся в папке vita-backup в папке сохранений."
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "Язык игровых текстов"
 

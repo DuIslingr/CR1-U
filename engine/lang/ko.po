@@ -87,6 +87,12 @@ msgstr ""
 "Vita 세이브 파일은 복사되었지만 게임 세이브를 만들 수 없었습니다. 이전 세이브가 계속 사용됩니다. 가져오기를 다시 시도하세요."
 
 #: src/app/scene_fx.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"Vita 세이브로 게임 세이브를 만들 수 없었고, 교체된 파일을 모두 되돌리지 못했습니다. 그 사본은 세이브 폴더의 vita-backup 폴더에 있습니다."
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "텍스트 언어"
 

@@ -87,6 +87,12 @@ msgstr ""
 "Die Vita-Spielstände wurden kopiert, aber der Spielstand des Spiels konnte nicht daraus erstellt werden. Dein bisheriger Spielstand wird weiter verwendet; versuche den Import erneut."
 
 #: src/app/scene_fx.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"Aus den Vita-Spielständen konnte kein Spielstand erstellt werden, und die ersetzten Dateien konnten nicht alle zurückgelegt werden: Kopien davon liegen im Ordner vita-backup im Speicherordner."
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "Textsprache"
 

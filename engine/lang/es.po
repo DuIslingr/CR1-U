@@ -87,6 +87,12 @@ msgstr ""
 "Las partidas de Vita se copiaron, pero no se pudo crear con ellas la partida del juego. Se sigue usando tu partida anterior; vuelve a intentar la importación."
 
 #: src/app/scene_fx.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"No se pudo crear la partida a partir de las partidas de Vita, y no se pudieron restaurar todos los archivos que reemplazaron: hay copias en la carpeta vita-backup de la carpeta de partidas."
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "Idioma del texto"
 
