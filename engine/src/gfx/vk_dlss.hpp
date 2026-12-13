@@ -49,6 +49,9 @@ private:
     void* params_ = nullptr;  // NVSDK_NGX_Parameter*
     void* feature_ = nullptr; // NVSDK_NGX_Handle*
     int featureW_ = 0, featureH_ = 0, featureOutW_ = 0, featureOutH_ = 0, featureQuality_ = -1;
+    // (the sizes DLSS couldn't be created at: not tried again for them - the scene stretched meanwhile -, tried
+    // again once the sizes change; a failure at one size doesn't turn it off at the others)
+    int failedW_ = 0, failedH_ = 0, failedOutW_ = 0, failedOutH_ = 0, failedQuality_ = -1;
 };
 
 } // namespace cr

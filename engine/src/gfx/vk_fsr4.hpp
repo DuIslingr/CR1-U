@@ -38,8 +38,8 @@ struct Fsr4Inputs {
 
 class Fsr4 {
 public:
-    // Where the files are looked for (main's: fsr4/ in the game folder, beside the executable,
-    // CR_FSR4_DIR), and the first of them that holds them ("" none)
+    // Where the files are looked for (main's, before the renderer starts: CR_FSR4_DIR, fsr4/ in the
+    // game folders, beside the executable), and the first of them that holds them ("" none)
     static void setSearchDirs(std::vector<std::string> dirs);
     static std::string found();
 
@@ -71,6 +71,10 @@ private:
     void* fn_ = nullptr;      // the API's five entry points (ffxFunctions*)
     void* context_ = nullptr; // ffxContext
     int ctxRenderW_ = 0, ctxRenderH_ = 0, ctxOutW_ = 0, ctxOutH_ = 0;
+    // (the sizes a context couldn't be made for: not tried again for them - the scene stretched meanwhile -, tried
+    // again once the sizes change; a failure at one size doesn't turn FSR 4 off at the others)
+    int failedRenderW_ = 0, failedRenderH_ = 0, failedOutW_ = 0, failedOutH_ = 0;
+    std::string lastFailure_; // (createContext's last, for init's problem_)
     // (the feature blocks chained into the device's creation: they live as long as this)
     VkPhysicalDeviceVulkan11Features f11_{};
     VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR derivatives_{};
