@@ -191,8 +191,9 @@ bool isFile(const std::string& p) {
 // not copied yet: the next start goes on with those alone - rather than take the settings.ini or save it did copy
 // for its own -, each still only where the portable folder lacks it. Not the others: one copied and removed since
 // (a save takes cont.dat away) isn't copied back; and Reset Data ends the copy (scene_fx) - the saves it removed
-// stay removed
-void copyEarlierSaves(const std::string& to) {
+// stay removed. False: that record couldn't be written (or, the copy done, removed) - nothing copied without it, and the
+// caller keeps to the per-user folder this start, as a copy no next start could finish or tell apart from the player's own
+bool copyEarlierSaves(const std::string& to) {
     const std::string pending = to + ".copying-earlier";
     std::vector<std::string> names;
     int count = 0;
@@ -207,13 +208,13 @@ void copyEarlierSaves(const std::string& to) {
             SDL_free(text);
         }
     } else {
-        if (isFile(to + "settings.ini")) return;
+        if (isFile(to + "settings.ini")) return true;
         char** dats = SDL_GlobDirectory(to.c_str(), "*.dat", 0, &count);
         SDL_free(dats);
-        if (count > 0) return; // (saves of its own: not a first start)
+        if (count > 0) return true; // (saves of its own: not a first start)
     }
     const std::string from = peekPerUserDir();
-    if (from == to) return (void)SDL_RemovePath(pending.c_str());
+    if (from == to) return SDL_RemovePath(pending.c_str()) || !isFile(pending);
     if (!isFile(pending)) {
         names = {"settings.ini"};
         char** found = SDL_GlobDirectory(from.c_str(), "*.dat", 0, &count);
@@ -225,10 +226,13 @@ void copyEarlierSaves(const std::string& to) {
         if (isFile(from + n) && !isFile(to + n)) todo += n + "\n";
     // (named before a file is copied: a stop meanwhile goes on with them, each one copied by then there already)
     auto mark = [&](const std::string& list) {
-        if (list.empty()) return (void)SDL_RemovePath(pending.c_str());
-        if (SDL_IOStream* f = SDL_IOFromFile(pending.c_str(), "wb")) SDL_WriteIO(f, list.data(), list.size()), SDL_CloseIO(f);
+        if (list.empty()) return SDL_RemovePath(pending.c_str()) || !isFile(pending);
+        SDL_IOStream* f = SDL_IOFromFile(pending.c_str(), "wb");
+        if (!f) return false;
+        bool ok = SDL_WriteIO(f, list.data(), list.size()) == list.size();
+        return SDL_CloseIO(f) && ok;
     };
-    mark(todo);
+    if (!mark(todo)) return false;
     int copied = 0;
     std::string failed;
     for (size_t at = 0, e; (e = todo.find('\n', at)) != std::string::npos; at = e + 1) {
@@ -237,8 +241,8 @@ void copyEarlierSaves(const std::string& to) {
         if (SDL_CopyFile((from + n).c_str(), part.c_str()) && SDL_RenamePath(part.c_str(), (to + n).c_str())) ++copied;
         else failed += n + "\n", SDL_RemovePath(part.c_str());
     }
-    if (failed != todo) mark(failed);
     if (copied) gNote += std::to_string(copied) + " file(s) copied from the earlier per-user install " + from + " (left there too)\n";
+    return failed == todo || mark(failed);
 }
 
 // user/ beside the program: the program's folder (an AppImage's: the folder holding it; macOS: the one holding the .app)
@@ -276,9 +280,14 @@ std::string resolveSaveDir() {
     beside = false;
 #endif
     const bool want = gChoice == UserDirChoice::Portable || beside || isDir(p);
+    const bool existed = isDir(p);
     if (want && !p.empty() && writable(p)) {
-        copyEarlierSaves(p);
-        return gKind = "portable", p;
+        if (copyEarlierSaves(p)) return gKind = "portable", p;
+        // (the copy of the earlier saves couldn't be recorded: this start on the per-user folder, which has them; a
+        // user/ this start made goes again - empty, it is all that SDL_RemovePath takes -, so the next is a first start)
+        gNote += p + ": the copy of the earlier per-user saves couldn't be recorded - the per-user folder instead\n";
+        if (!existed) SDL_RemovePath(p.c_str());
+        return gKind = "per-user", perUserDir();
     }
     if (gChoice == UserDirChoice::Portable) gNote += p + " can't be written - the per-user folder instead\n";
     return gKind = "per-user", perUserDir();
