@@ -808,15 +808,39 @@ std::string sysLabel(const App& app, int id, const char* fallback) {
 void saveImportAnswer(App& app, bool yes) {
     const bool finished = app.saveImport.state == vitaimport::Session::Result && app.saveImport.succeeded;
     const bool installing = app.saveImport.state == vitaimport::Session::Confirm && yes;
+    // (the files the import is to replace, as they are now - or that there is none -: put back should data.dat not be
+    // made from it, so a failed import leaves the earlier save and its resume point in use, not the import's resume.dat
+    // offered at Start over the earlier save. One there that can't be read isn't put back - the import's own copy of it
+    // in vita-backup-<n>/, its install couldn't copy it either)
+    struct Before { std::string path, text; bool had; };
+    std::vector<Before> before;
+    bool unread = false;
+    if (installing)
+        for (const auto& f : app.saveImport.plan.files) {
+            const std::string path = savePath(app, f.first.c_str());
+            size_t n = 0;
+            if (void* b = SDL_LoadFile(path.c_str(), &n)) before.push_back({path, std::string(static_cast<const char*>(b), n), true}), SDL_free(b);
+            else if (!SDL_GetPathInfo(path.c_str(), nullptr)) before.push_back({path, std::string(), false});
+            else unread = true;
+        }
     app.saveImport.answer(yes, app.saveDirOverride.empty() ? cr::saveDir() : app.saveDirOverride);
     if (installing && app.saveImport.succeeded) { // (the per-pair files it wrote: the one data.dat made from them)
         std::vector<std::string> names;
         for (const auto& f : app.saveImport.plan.files) names.push_back(f.first);
         // (the per-pair files are in place, but the save the game loads is data.dat: without it made anew from them the
-        // import isn't in play - said so, and the title not restarted as if it were)
+        // import isn't in play - its files taken back, said so, and the title not restarted as if it were)
         if (!foldVitaImport(app, names)) {
+            SDL_Log("Vita import: data.dat couldn't be made from the imported saves; the files it replaced put back");
+            bool restored = !unread;
+            for (const Before& b : before)
+                if (b.had ? !crstorage::replaceFile(b.path, b.text) : !SDL_RemovePath(b.path.c_str()) && SDL_GetPathInfo(b.path.c_str(), nullptr)) {
+                    SDL_Log("Vita import: %s couldn't be put back (%s)", b.path.c_str(), SDL_GetError());
+                    restored = false;
+                }
             app.saveImport.succeeded = false;
-            app.saveImport.message = uitext::tr("The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again.");
+            app.saveImport.message = restored
+                ? uitext::tr("The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again.")
+                : uitext::tr("The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder.");
         }
     }
     if (finished) {
@@ -1272,25 +1296,57 @@ void optionsScrollBy(App& app, int rows) {
     if (app.optionsRow != kOptionsBackRow && n > 0)
         app.optionsRow = std::clamp(app.optionsRow, app.optionsScroll, std::min(n, app.optionsScroll + kOptVisible) - 1);
 }
-// Text in lines no wider than `width` (at most `most`), by words
+// Text in lines no wider than `width` (at most `most`), by words. A word in Chinese, Japanese or Korean script that
+// doesn't fit - Chinese and Japanese are written without spaces: a sentence is one - goes by its characters (none
+// that closes a phrase, 、。」 and the like, starting a line: kept at the end of the one before)
 std::vector<std::string> wrapText(cr::MenuPainter& m, const std::string& s, float width, float size, int most) {
     std::vector<std::string> lines(1);
+    auto newLine = [&](const std::string& first) {
+        if (int(lines.size()) == most) {
+            lines.back() += "...";
+            return false;
+        }
+        lines.push_back(first);
+        return true;
+    };
+    auto charAt = [](const std::string& w, size_t i, uint32_t& cp) { // (UTF-8: its length; cp its code point)
+        const unsigned char b = static_cast<unsigned char>(w[i]);
+        const size_t n = b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1;
+        if (i + n > w.size()) return cp = b, size_t(1);
+        cp = n == 1 ? b : b & (0x7f >> n);
+        for (size_t k = 1; k < n; ++k) cp = cp << 6 | (static_cast<unsigned char>(w[i + k]) & 0x3f);
+        return n;
+    };
+    auto wide = [&](const std::string& w) { // (any CJK, kana, Hangul or full-width character: U+2E80 on)
+        uint32_t cp = 0;
+        for (size_t i = 0; i < w.size();)
+            if (i += charAt(w, i, cp), cp >= 0x2e80) return true;
+        return false;
+    };
     size_t at = 0;
     while (at < s.size()) {
         size_t end = s.find(' ', at);
         if (end == std::string::npos) end = s.size();
         const std::string word = s.substr(at, end - at);
-        const std::string tried = lines.back().empty() ? word : lines.back() + " " + word;
-        if (!lines.back().empty() && m.textWidth(tried, size) > width) {
-            if (int(lines.size()) == most) {
-                lines.back() += "...";
-                return lines;
-            }
-            lines.push_back(word);
-        } else {
-            lines.back() = tried;
-        }
         at = end + 1;
+        const std::string tried = lines.back().empty() ? word : lines.back() + " " + word;
+        if (m.textWidth(tried, size) <= width || (lines.back().empty() && !wide(word))) {
+            lines.back() = tried;
+        } else if (!wide(word)) {
+            if (!newLine(word)) return lines;
+        } else {
+            std::string gap = lines.back().empty() ? "" : " ";
+            uint32_t cp = 0;
+            for (size_t i = 0, n; i < word.size(); i += n) {
+                n = charAt(word, i, cp);
+                const std::string c = word.substr(i, n);
+                static const std::string kCloses = "、。，．！？：；・ー…）」』】〕〉》";
+                const bool closes = c.size() > 1 && kCloses.find(c) != std::string::npos;
+                if (lines.back().empty() || closes || m.textWidth(lines.back() + gap + c, size) <= width) lines.back() += gap + c;
+                else if (!newLine(c)) return lines;
+                gap.clear();
+            }
+        }
     }
     return lines;
 }
@@ -1635,23 +1691,31 @@ void resetAnswer(App& app, bool yes, bool cancelled) {
     // original took no notice, and the next start read the one left - resume.dat's bonus flags. One already gone counts as gone)
     std::string left;
     std::vector<std::string> saves;
-    // (first a copy of an earlier per-user install's saves still under way - .copying-earlier, platform/paths.cpp -
-    // ended: else the next start takes the saves removed here for ones not copied yet and copies them back. Not
-    // ended, none removed)
-    saves.push_back(savePath(app, ".copying-earlier"));
-    for (int pair = 1; pair <= 4; ++pair) saves.push_back(slotPath(app, pair));
-    saves.push_back(dataPath(app));
-    saves.push_back(savePath(app, "resume.dat"));
-    for (const std::string& f : saves)
-        if (!SDL_RemovePath(f.c_str()) && SDL_GetPathInfo(f.c_str(), nullptr)) {
-            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Reset Data: %s: %s", f.c_str(), SDL_GetError());
-            left += "\n" + f;
-            if (f == saves.front()) break;
-        }
+    // (first the copy of an earlier per-user install's saves - platform/paths.cpp copyEarlierSaves - ended for good:
+    // settings.ini written there if it isn't - a folder with it is past its first start -, then .copying-earlier, the
+    // copy still under way, gone. Else the next start takes the folder the saves are removed from here for a first
+    // start's, or those saves for ones not copied yet, and copies them back. Not ended, none removed)
+    const std::string settings = savePath(app, "settings.ini");
+    if (app.persist && !SDL_GetPathInfo(settings.c_str(), nullptr) && !crstorage::replaceFile(settings, settingsText(app))) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Reset Data: %s can't be written", settings.c_str());
+        left += "\n" + settings;
+    } else {
+        saves.push_back(savePath(app, ".copying-earlier"));
+        for (int pair = 1; pair <= 4; ++pair) saves.push_back(slotPath(app, pair));
+        saves.push_back(dataPath(app));
+        saves.push_back(savePath(app, "resume.dat"));
+    }
+    for (const std::string& f : saves) {
+        std::error_code why; // (gone: removed, or none there - not one that can't even be looked at)
+        if (SDL_RemovePath(f.c_str()) || (!std::filesystem::exists(std::filesystem::u8path(f), why) && !why)) continue;
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Reset Data: %s: %s", f.c_str(), why ? why.message().c_str() : SDL_GetError());
+        left += "\n" + f;
+        if (f == saves.front()) break;
+    }
     if (!left.empty()) {
         menuSound(app, se::kBuzzer);
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chaos Rings",
-                                 ("Reset Data couldn't delete these saves:" + left +
+                                 ("Reset Data couldn't delete or write these files:" + left +
                                   "\n\nThe game in play was kept. Check they can be written, then choose Reset Data again.").c_str(),
                                  app.window);
         return;
@@ -2992,6 +3056,8 @@ void drawFrame(App& app, bool present) {
             animateModel(app, dt);
             animateNpcs(app, dt);
             updatePlayer(app, dt, std::atan2(eye.x - tgt.x, eye.z - tgt.z));
+        } else if (!app.havePlayer) {
+            updatePlayer(app, dt, 0); // (no leader, no camera: its Options' Return to Title count alone, as with one)
         }
         // The stage view on screen (vx, vy, vw, vh)
         float vx, vy, vw, vh;
