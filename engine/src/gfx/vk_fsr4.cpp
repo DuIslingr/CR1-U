@@ -76,7 +76,10 @@ std::string Fsr4::found() {
     for (const std::string& d : searchDirs()) {
         if (d.empty()) continue;
         const std::filesystem::path dir = d;
-        if (std::filesystem::exists(dir / kLibrary, ec) && std::filesystem::exists(dir / "amd_fidelityfx_loader_vk.dll", ec)) {
+        // (the SDK's pair both there - the loader alone, an unfinished copy, would hide a whole one in a later folder;
+        // on Windows kLibrary is the loader itself)
+        if (std::filesystem::exists(dir / kLibrary, ec) && std::filesystem::exists(dir / "amd_fidelityfx_loader_vk.dll", ec) &&
+            std::filesystem::exists(dir / "amd_fidelityfx_upscaler_vk.dll", ec)) {
             std::string s = dir.string();
             if (s.back() != '/' && s.back() != '\\') s += '/';
             return s;

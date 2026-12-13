@@ -69,7 +69,7 @@ uniform int uVertexColor; // 0: the colour array off (ES1 without property bit 6
 out vec4 fragColor;
 vec4 texEnv(int mode, vec4 base, vec4 t) {
     if (mode == 0) return t;
-    if (mode == 1) return vec4(base.rgb + t.rgb, base.a * t.a);
+    if (mode == 1) return vec4(clamp(base.rgb + t.rgb, 0.0, 1.0), base.a * t.a); // (ES 1 clamps each stage: unit 1 sees at most 1)
     if (mode == 2) return vec4(base.rgb * (vec3(1.0) - t.rgb), base.a * t.a);
     if (mode == 3) return vec4(mix(base.rgb, t.rgb, t.a), base.a);
     return base * t;
@@ -93,12 +93,13 @@ unsigned compile(unsigned type, const char* body) {
     const std::string src = std::string(gl::shaderHeader()) + body;
     const char* p = src.c_str();
     const unsigned s = gl::CreateShader(type);
+    if (!s) return SDL_LogError(SDL_LOG_CATEGORY_RENDER, "shader not created"), 0u; // (no context: nothing to compile into)
     gl::ShaderSource(s, 1, &p, nullptr);
     gl::CompileShader(s);
     GLint ok = 0;
     gl::GetShaderiv(s, GL_COMPILE_STATUS, &ok);
     if (!ok) {
-        char log[1024];
+        char log[1024] = {}; // (a query that writes nothing leaves it an empty string)
         gl::GetShaderInfoLog(s, sizeof log, nullptr, log);
         SDL_LogError(SDL_LOG_CATEGORY_RENDER, "shader compile failed: %s", log);
         gl::DeleteShader(s);
@@ -110,8 +111,12 @@ unsigned compile(unsigned type, const char* body) {
 unsigned link(const char* vsBody, const char* fsBody) {
     const unsigned vs = compile(GL_VERTEX_SHADER, vsBody);
     const unsigned fs = compile(GL_FRAGMENT_SHADER, fsBody);
-    if (!vs || !fs) return 0;
-    const unsigned p = gl::CreateProgram();
+    const unsigned p = vs && fs ? gl::CreateProgram() : 0;
+    if (!p) { // (the one that compiled - or both, the program not made - deleted, not left behind)
+        if (vs) gl::DeleteShader(vs);
+        if (fs) gl::DeleteShader(fs);
+        return 0;
+    }
     gl::AttachShader(p, vs);
     gl::AttachShader(p, fs);
     gl::LinkProgram(p);
@@ -120,7 +125,7 @@ unsigned link(const char* vsBody, const char* fsBody) {
     GLint ok = 0;
     gl::GetProgramiv(p, GL_LINK_STATUS, &ok);
     if (!ok) {
-        char log[1024];
+        char log[1024] = {};
         gl::GetProgramInfoLog(p, sizeof log, nullptr, log);
         SDL_LogError(SDL_LOG_CATEGORY_RENDER, "program link failed: %s", log);
         gl::DeleteProgram(p);
@@ -292,8 +297,11 @@ public:
         drawableH_ = h;
         gl::Viewport(0, 0, w, h);
         gl::ClearColor(0, 0, 0, 1);
+        gl::ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); // (the clear's, whatever setColorWrite left - Vulkan's clears ignore it)
         gl::DepthMask(GL_TRUE);
         gl::Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        const GLboolean v = colorWrite_ ? GL_TRUE : GL_FALSE; // (the draws' mask kept across frames, as Vulkan's)
+        gl::ColorMask(v, v, v, v);
     }
 
     void endFrame(bool present) override {
@@ -311,6 +319,7 @@ public:
     }
 
     void setColorWrite(bool on) override {
+        colorWrite_ = on;
         const GLboolean v = on ? GL_TRUE : GL_FALSE;
         gl::ColorMask(v, v, v, v);
     }
@@ -363,7 +372,7 @@ public:
             gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
                               mips ? (st.minLinear ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_LINEAR)
                                    : st.minLinear ? GL_LINEAR : GL_NEAREST);
-            gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, st.magLinear ? GL_LINEAR : GL_NEAREST);
+            gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, st.magLinear && !(mips && filtering_.sharp) ? GL_LINEAR : GL_NEAREST); // (Sharp: a world texture's, as Vulkan's sampler)
         }
         gl::ActiveTexture(GL_TEXTURE0);
         const bool textured = tex && tex->id;
@@ -376,7 +385,7 @@ public:
             gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
                               mips ? (st.minLinear ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_LINEAR)
                                    : st.minLinear ? GL_LINEAR : GL_NEAREST);
-            gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, st.magLinear ? GL_LINEAR : GL_NEAREST);
+            gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, st.magLinear && !(mips && filtering_.sharp) ? GL_LINEAR : GL_NEAREST); // (Sharp: a world texture's, as Vulkan's sampler)
         }
         if (st.blend) {
             gl::Enable(GL_BLEND);
@@ -530,6 +539,7 @@ private:
     int uMvp_ = -1, uMeshTex_ = -1, uAlphaRef_ = -1, uMeshColor_ = -1, uTexMode_ = -1, uAlphaTex_ = -1, uVertexColor_ = -1;
     int uMeshTex2_ = -1, uTexMode2_ = -1, uUv2_ = -1;
     int drawableW_ = 0, drawableH_ = 0;
+    bool colorWrite_ = true;
     std::unordered_set<unsigned> mipmapped_; // textures uploaded with a mip chain
     TextureFiltering filtering_;
     // A mipmapped texture's filtering (bound): GL_TEXTURE_MAX_ANISOTROPY (GL 4.6 /

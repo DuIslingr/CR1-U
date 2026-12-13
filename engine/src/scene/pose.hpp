@@ -64,7 +64,9 @@ struct MotionBlend {
     float weight() const { return std::min(1.0f, (since + 1) / length); } // the new action's, while under() is set
     // frames its clock lags the change: the new holds its first frame through the change's frames, so
     // past them it runs length - 1 behind the frames since the change
-    float lag() const { return !changed ? 0 : since < length ? since : length - 1; }
+    // (capped at length - 1 throughout, never below 0: fractional steps - since 1.5 of 2 - mustn't make it drop as the
+    // change ends, nor a change shorter than a frame leave it negative)
+    float lag() const { return !changed ? 0 : std::max(0.0f, std::min(since, length - 1)); }
     void reset() { *this = MotionBlend(); }
 };
 
