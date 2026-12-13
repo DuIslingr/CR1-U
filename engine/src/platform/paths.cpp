@@ -187,12 +187,26 @@ bool isFile(const std::string& p) {
 
 // the saves and settings of an earlier per-user install copied - never moved - into a portable folder that has
 // none of its own yet (its first start): settings.ini and every .dat, each only where the portable folder lacks it.
-// A copy cut short (a file that failed, the program stopped) leaves .copying-earlier there: the next start goes on
-// with it - the files it has not copied yet - rather than take the settings.ini or save it did copy for its own
+// A copy cut short (a file that failed, the program stopped) leaves .copying-earlier there, naming the files it has
+// not copied yet: the next start goes on with those alone - rather than take the settings.ini or save it did copy
+// for its own -, each still only where the portable folder lacks it. Not the others: one copied and removed since
+// (a save takes cont.dat away) isn't copied back; and Reset Data ends the copy (scene_fx) - the saves it removed
+// stay removed
 void copyEarlierSaves(const std::string& to) {
     const std::string pending = to + ".copying-earlier";
+    std::vector<std::string> names;
     int count = 0;
-    if (!isFile(pending)) {
+    if (isFile(pending)) {
+        if (char* text = static_cast<char*>(SDL_LoadFile(pending.c_str(), nullptr))) {
+            for (const char *at = text, *e; *at; at = *e ? e + 1 : e) {
+                e = std::strchr(at, '\n');
+                if (!e) e = at + std::strlen(at);
+                const std::string n(at, e);
+                if (!n.empty() && n != ".." && n.find_first_of("/\\:") == std::string::npos) names.push_back(n); // (a name in the folder alone)
+            }
+            SDL_free(text);
+        }
+    } else {
         if (isFile(to + "settings.ini")) return;
         char** dats = SDL_GlobDirectory(to.c_str(), "*.dat", 0, &count);
         SDL_free(dats);
@@ -200,20 +214,30 @@ void copyEarlierSaves(const std::string& to) {
     }
     const std::string from = peekPerUserDir();
     if (from == to) return (void)SDL_RemovePath(pending.c_str());
-    std::vector<std::string> names = {"settings.ini"};
-    char** found = SDL_GlobDirectory(from.c_str(), "*.dat", 0, &count);
-    for (int i = 0; found && i < count; ++i) names.push_back(found[i]);
-    SDL_free(found);
-    if (SDL_IOStream* mark = SDL_IOFromFile(pending.c_str(), "wb")) SDL_CloseIO(mark);
-    int copied = 0;
-    bool all = true;
+    if (!isFile(pending)) {
+        names = {"settings.ini"};
+        char** found = SDL_GlobDirectory(from.c_str(), "*.dat", 0, &count);
+        for (int i = 0; found && i < count; ++i) names.push_back(found[i]);
+        SDL_free(found);
+    }
+    std::string todo; // (what is left to copy: in the earlier install, not in the portable folder)
     for (const std::string& n : names)
-        if (isFile(from + n) && !isFile(to + n)) {
-            const std::string part = to + n + ".part"; // (copied beside it, then renamed: no half-copied file taken for a whole one)
-            if (SDL_CopyFile((from + n).c_str(), part.c_str()) && SDL_RenamePath(part.c_str(), (to + n).c_str())) ++copied;
-            else all = false, SDL_RemovePath(part.c_str());
-        }
-    if (all) SDL_RemovePath(pending.c_str());
+        if (isFile(from + n) && !isFile(to + n)) todo += n + "\n";
+    // (named before a file is copied: a stop meanwhile goes on with them, each one copied by then there already)
+    auto mark = [&](const std::string& list) {
+        if (list.empty()) return (void)SDL_RemovePath(pending.c_str());
+        if (SDL_IOStream* f = SDL_IOFromFile(pending.c_str(), "wb")) SDL_WriteIO(f, list.data(), list.size()), SDL_CloseIO(f);
+    };
+    mark(todo);
+    int copied = 0;
+    std::string failed;
+    for (size_t at = 0, e; (e = todo.find('\n', at)) != std::string::npos; at = e + 1) {
+        const std::string n = todo.substr(at, e - at);
+        const std::string part = to + n + ".part"; // (copied beside it, then renamed: no half-copied file taken for a whole one)
+        if (SDL_CopyFile((from + n).c_str(), part.c_str()) && SDL_RenamePath(part.c_str(), (to + n).c_str())) ++copied;
+        else failed += n + "\n", SDL_RemovePath(part.c_str());
+    }
+    if (failed != todo) mark(failed);
     if (copied) gNote += std::to_string(copied) + " file(s) copied from the earlier per-user install " + from + " (left there too)\n";
 }
 

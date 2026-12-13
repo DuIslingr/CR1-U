@@ -1635,6 +1635,10 @@ void resetAnswer(App& app, bool yes, bool cancelled) {
     // original took no notice, and the next start read the one left - resume.dat's bonus flags. One already gone counts as gone)
     std::string left;
     std::vector<std::string> saves;
+    // (first a copy of an earlier per-user install's saves still under way - .copying-earlier, platform/paths.cpp -
+    // ended: else the next start takes the saves removed here for ones not copied yet and copies them back. Not
+    // ended, none removed)
+    saves.push_back(savePath(app, ".copying-earlier"));
     for (int pair = 1; pair <= 4; ++pair) saves.push_back(slotPath(app, pair));
     saves.push_back(dataPath(app));
     saves.push_back(savePath(app, "resume.dat"));
@@ -1642,6 +1646,7 @@ void resetAnswer(App& app, bool yes, bool cancelled) {
         if (!SDL_RemovePath(f.c_str()) && SDL_GetPathInfo(f.c_str(), nullptr)) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Reset Data: %s: %s", f.c_str(), SDL_GetError());
             left += "\n" + f;
+            if (f == saves.front()) break;
         }
     if (!left.empty()) {
         menuSound(app, se::kBuzzer);
