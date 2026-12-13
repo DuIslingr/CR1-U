@@ -574,29 +574,8 @@ static const char* gameArg(int argc, char** argv) {
 }
 
 namespace {
-// one setup at a time: a lock the system lets go of when the run ends, however it ends. `busy`: not held because
-// another run holds it (not because the folder can't hold one - a system install's)
-struct PrepareLock {
-    bool held = false, busy = false;
-    int fd = -1;
-    explicit PrepareLock(const std::string& path) {
-#ifdef _WIN32
-        held = _wsopen_s(&fd, std::filesystem::u8path(path).wstring().c_str(), _O_CREAT | _O_RDWR, _SH_DENYRW, _S_IREAD | _S_IWRITE) == 0 && fd >= 0;
-        busy = !held && (_doserrno == 32 || _doserrno == 33); // (ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION: open elsewhere)
-#else
-        fd = ::open(path.c_str(), O_CREAT | O_RDWR, 0644);
-        held = fd >= 0 && ::flock(fd, LOCK_EX | LOCK_NB) == 0;
-        busy = fd >= 0 && !held;
-#endif
-    }
-    ~PrepareLock() {
-#ifdef _WIN32
-        if (fd >= 0) _close(fd);
-#else
-        if (fd >= 0) ::close(fd);
-#endif
-    }
-};
+// one setup at a time in a game folder: its prepare.lock (platform/setup.hpp)
+using PrepareLock = cr::FileLock;
 
 // a Vita copy of this game in a game folder's vita/ - not the Prequel Trilogy's PCSG00457/ alone, the other ports' games
 // in it (CRO-U's, CR2-U's, CR3-U's: one game folder, an AppImage's, /Applications)
@@ -610,7 +589,7 @@ bool vitaInPlace() {
 // what a copy is, as prepared.txt keeps it: its path, and a file's size and time - a folder's, what is in it at the top
 // (each one's name, size and time: other contents put at the same path are another copy, set up again) - not the
 // setup's own there (the game folder picked: its prepared.txt, rewritten after this is read, prepare.lock, .picked/,
-// replaceFile's .cr-save-*), or the same copy would never match again
+// replaceFile's .cr-save-*; a vita/ picked: the trilogy's PCSG00457.lock), or the same copy would never match again
 std::string copyIdentity(const std::string& copy) {
     namespace fs = std::filesystem;
     SDL_PathInfo info{};
@@ -623,7 +602,8 @@ std::string copyIdentity(const std::string& copy) {
         for (fs::directory_iterator it(fs::u8path(copy), ec), end; !ec && it != end; it.increment(ec)) {
             SDL_PathInfo e{};
             const std::string name = it->path().filename().u8string();
-            if (name == "prepared.txt" || name == "prepare.lock" || name == ".picked" || name.compare(0, 9, ".cr-save-") == 0) continue;
+            if (name == "prepared.txt" || name == "prepare.lock" || name == "PCSG00457.lock" || name == ".picked" || name.compare(0, 9, ".cr-save-") == 0)
+                continue;
             if (SDL_GetPathInfo(it->path().u8string().c_str(), &e))
                 rows.push_back("entry=" + it->path().filename().u8string() + " " + std::to_string(e.size) + " " + std::to_string(e.modify_time) + "\n");
         }

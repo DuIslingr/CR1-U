@@ -722,6 +722,12 @@ msgid "this build can't decrypt the Vita's programs"
 msgstr "cette compilation ne peut pas déchiffrer les programmes de la Vita"
 
 #: src/platform/setup.cpp
+msgid ""
+"Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."
+msgstr ""
+"Un autre portage de Chaos Rings installe la trilogie Vita dans ce dossier. Laissez-le terminer, puis réessayez."
+
+#: src/platform/setup.cpp
 msgid "it needs about {0} GB free in {1}, and there is {2} GB"
 msgstr "il faut environ {0} Go libres dans {1}, et il y a {2} Go"
 

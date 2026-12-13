@@ -86,10 +86,25 @@ bool setupCutShort(const std::string& folder);
 // <dir>.elf) in it. A Vita setup carries the other games' into its staged PCSG00457.part/ - listed first in
 // vita/PCSG00457.carried - and puts them back if it doesn't take the place; recoverSetup puts back what a run cut short
 // (any port's) listed, and the folder set aside as vita/PCSG00457.old (the four ports' name there - not .cr-setup.old)
-// where none is in its place. vitaHoldsCopy: whether `folder`'s vita/ is there and holds something of this game's - its
-// folder or program in PCSG00457/, or a copy the start reads there (game.vitaOk: a flat resources/cr1.psarc too) -,
-// not only a PCSG00457/ without it (the other ports' copies), nor the setup's own leftovers beside it
+// where none is in its place - both under vita/PCSG00457.lock (FileLock, below): another port's setup in it now, its
+// .part, list and set-aside copy no leftovers, is waited for - a setup refused, a recovery leaving them. vitaHoldsCopy:
+// whether `folder`'s vita/ is there and holds something of this game's - its folder or program in PCSG00457/, or a copy
+// the start reads there (game.vitaOk: a flat resources/cr1.psarc too) -, not only a PCSG00457/ without it (the other
+// ports' copies), nor the setup's own files beside it (its leftovers, the shared lock)
 bool vitaHoldsCopy(const SetupGame& game, const std::string& folder);
+
+// A lock the system lets go of when the run ends, however it ends (`held`: got; `busy`: not, because another run holds
+// it - not because the file can't be made, a system install's folder). A game folder's prepare.lock: one setup there at
+// a time. vita/PCSG00457.lock: the trilogy's shared folder, one port's setup or recovery in it at a time - the four ports
+// take that same file (each one's prepare.lock is its own setup's), held through the whole carry and publish
+struct FileLock {
+    bool held = false, busy = false;
+    int fd = -1;
+    explicit FileLock(const std::string& path);
+    ~FileLock();
+    FileLock(const FileLock&) = delete;
+    FileLock& operator=(const FileLock&) = delete;
+};
 
 // A NoNpDrm dump copied by hand into the game folder's vita/ (a phone's way: no dialogs there) - its
 // folder as it was dumped (app/, addcont/ beside it), the app folder or ux0 -, its files still

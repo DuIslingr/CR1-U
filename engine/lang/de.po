@@ -725,6 +725,12 @@ msgid "this build can't decrypt the Vita's programs"
 msgstr "dieser Build kann die Programme der Vita nicht entschlüsseln"
 
 #: src/platform/setup.cpp
+msgid ""
+"Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."
+msgstr ""
+"Ein anderer Chaos-Rings-Port richtet gerade die Vita-Trilogie in diesem Ordner ein. Lass ihn fertig werden und versuche es dann erneut."
+
+#: src/platform/setup.cpp
 msgid "it needs about {0} GB free in {1}, and there is {2} GB"
 msgstr "es braucht etwa {0} GB freien Platz in {1}, vorhanden sind {2} GB"
 

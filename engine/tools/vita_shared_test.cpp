@@ -2,8 +2,10 @@
 // a CR1 Vita setup keeps CRO-U's, CR2-U's and CR3-U's folders and programs there, a copy that doesn't read leaves the
 // one there before as it was, a setup cut short - this port's or another's - gives the carried parts back (as its
 // PCSG00457.carried lists them, nothing else), the copy set aside as PCSG00457.old (the four ports' name there) is put
-// back, and a PCSG00457/ without CR1 in it isn't taken for CR1's copy. Synthetic files alone, in a temp folder; the
-// setup answered as importCopy answers it (no windows). From CRO-U's tools/vita_shared_test.cpp
+// back, and a PCSG00457/ without CR1 in it isn't taken for CR1's copy; all of it under vita/PCSG00457.lock, the four
+// ports' shared lock - another port's setup holding it, a setup refuses and a recovery leaves its .part and list.
+// Synthetic files alone, in a temp folder; the setup answered as importCopy answers it (no windows). From CRO-U's
+// tools/vita_shared_test.cpp
 #include "platform/setup.hpp"
 
 #include <SDL3/SDL.h>
@@ -163,10 +165,35 @@ int main() {
     check(cr::setupCutShort(game), "a list left is something to put right");
     cr::recoverSetup(game);
     check(!has(v + "PCSG00457.carried") && others(), "a stale list removed, nothing moved");
+    // another port's setup in the shared folder now - its vita/PCSG00457.lock held (a second open of it here: flock is
+    // per open) -: its .part and list no leftovers. A trilogy setup refuses, PCSG00457/ as it was; the recovery leaves
+    // the .part and the list; once the lock is let go, both go on
+    fs::create_directories(fs::u8path(v + "PCSG00457.part"), ec);
+    listed("CRO\n"), fs::rename(fs::u8path(t + "CRO"), fs::u8path(v + "PCSG00457.part/CRO"), ec);
+    put(t + "CR1/before.txt");
+    {
+        const cr::FileLock busy(v + "PCSG00457.lock");
+        check(busy.held && !busy.busy, "the shared folder's lock taken");
+        check(cr::FileLock(v + "PCSG00457.lock").busy, "a second take of it: busy");
+        check(import(dump).empty(), "no trilogy setup while another port's runs");
+        check(has(t + "CR1/before.txt") && has(t + "CR1/resources/cr1.psarc") && !has(t + "CRO") && has(t + "CR2/marker.txt") &&
+                  has(v + "PCSG00457.part/CRO/marker.txt") && has(v + "PCSG00457.carried"),
+              "the refused setup: PCSG00457/, the .part and the list untouched");
+        cr::recoverSetup(game);
+        check(has(v + "PCSG00457.part/CRO/marker.txt") && has(v + "PCSG00457.carried") && !has(t + "CRO"),
+              "the recovery leaves a running setup's .part and list");
+    }
+    check(cr::setupCutShort(game), "once let go: still something to put right");
+    cr::recoverSetup(game);
+    check(others() && !has(v + "PCSG00457.part") && !has(v + "PCSG00457.carried"), "once let go: recovered");
+    check(import(dump) == t + "CR1/" && others() && !has(t + "CR1/before.txt"), "once let go: set up");
+    check(has(v + "PCSG00457.lock") && !cr::setupCutShort(game) && cr::vitaHoldsCopy(g, game),
+          "the lock file left beside it is no leftover to put right");
     // whose copy vita/ holds
     const std::string other = (root / "other").u8string() + "/";
     check(!cr::vitaHoldsCopy(g, other), "no vita/: none");
     put(other + "vita/PCSG00457/CRO/marker.txt"), put(other + "vita/.unpacked"), put(other + "vita/PCSG00457.carried");
+    put(other + "vita/PCSG00457.lock");
     put(other + "vita/PCSG00457.old/CRO/marker.txt");
     check(!cr::vitaHoldsCopy(g, other), "the other games' trilogy folder isn't CR1's copy (nor the setup's leftovers beside it)");
     put(other + "vita/PCSG00457/CR1.self");
