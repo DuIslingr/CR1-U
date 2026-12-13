@@ -694,6 +694,11 @@ msgid "this build can't decrypt the Vita's programs"
 msgstr "此版本无法解密Vita的程序"
 
 #: src/platform/setup.cpp
+msgid ""
+"Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."
+msgstr "另一个 Chaos Rings 移植版正在此文件夹中安装 Vita 三部曲。请等待其完成后再试。"
+
+#: src/platform/setup.cpp
 msgid "it needs about {0} GB free in {1}, and there is {2} GB"
 msgstr "需要{1}中约有{0} GB可用空间，但只有{2} GB"
 

@@ -698,6 +698,11 @@ msgid "this build can't decrypt the Vita's programs"
 msgstr "이 빌드에서는 Vita 프로그램을 복호화할 수 없습니다"
 
 #: src/platform/setup.cpp
+msgid ""
+"Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."
+msgstr "다른 Chaos Rings 포트가 이 폴더에 Vita 3부작을 설치하는 중입니다. 끝날 때까지 기다린 뒤 다시 시도하세요."
+
+#: src/platform/setup.cpp
 msgid "it needs about {0} GB free in {1}, and there is {2} GB"
 msgstr "{1}에 약 {0}GB의 여유 공간이 필요하지만 {2}GB밖에 없습니다"
 
