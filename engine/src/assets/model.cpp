@@ -630,7 +630,7 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
         // texture of its ref gid), so of two with one id the later stays
         if (m.appearance >= 0) {
             const int ref = out.materials[m.appearance].textureRef;
-            for (size_t t = 0; t < out.textureIds.size(); ++t)
+            for (size_t t = 0; t < out.textureIds.size() && ref >= 0; ++t) // (-1 is untextured, not a Vita texture's id 0xffffffff)
                 if (out.textureIds[t] == ref) m.texture = int(t);
             if (ref < 0) {
                 ++out.stats.untextured;
