@@ -69,11 +69,14 @@ bool importCopy(const SetupGame& game, const std::string& picked, const std::str
                 bool& notACopy, const std::function<void(const std::string&, double)>& progress);
 
 // A setup cut short - cancelled, the program stopped, the PC turned off - put right in `folder` (a game folder, or the
-// profile folder a setup copied into), before its copy is looked for: in its ios/, android/, vita/ and translation/,
-// the half-made <name>.part gone; a copy set aside as <name>.old while its replacement went in put back where that
-// replacement isn't there (stopped between the two renames), else removed; and an Android try not made whole - its
-// APK and OBB are one unit, as the check takes them - undone as a whole (android/.replacing names the files it put in
-// where there were none). With the setup's lock held (prepare.lock): not while another setup is under way.
+// profile folder a setup copied into), before its copy is looked for: its picks copied into .picked/ gone; in its ios/,
+// android/, vita/ and translation/, the half-made <name>.part and .unpack/ gone; a copy set aside as
+// <name>.cr-setup.old while its replacement went in put back where that replacement isn't there (stopped between the
+// two renames), else removed; and an Android try not made whole - its APK and OBB are one unit, as the check takes them
+// - undone as a whole (android/.replacing names the files it put in where there were none; one it can't undo all of is
+// kept, with what it set aside, for the next start). The setup's own names alone: a player's <name>.old there is
+// theirs, never touched. With the setup's lock held (prepare.lock) - as every setup's writing is, the dropped files'
+// installs below too: not while another setup is under way, nor its work in course taken for one cut short.
 // setupCutShort: whether there is something of the kind to put right (looked at alone: nothing written)
 void recoverSetup(const std::string& folder);
 bool setupCutShort(const std::string& folder);
