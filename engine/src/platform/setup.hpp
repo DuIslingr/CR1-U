@@ -68,6 +68,16 @@ bool runSetup(const SetupGame& game, const std::string& folder, const std::strin
 bool importCopy(const SetupGame& game, const std::string& picked, const std::string& folder, SetupResult& out, std::string& why,
                 bool& notACopy, const std::function<void(const std::string&, double)>& progress);
 
+// A setup cut short - cancelled, the program stopped, the PC turned off - put right in `folder` (a game folder, or the
+// profile folder a setup copied into), before its copy is looked for: in its ios/, android/, vita/ and translation/,
+// the half-made <name>.part gone; a copy set aside as <name>.old while its replacement went in put back where that
+// replacement isn't there (stopped between the two renames), else removed; and an Android try not made whole - its
+// APK and OBB are one unit, as the check takes them - undone as a whole (android/.replacing names the files it put in
+// where there were none). With the setup's lock held (prepare.lock): not while another setup is under way.
+// setupCutShort: whether there is something of the kind to put right (looked at alone: nothing written)
+void recoverSetup(const std::string& folder);
+bool setupCutShort(const std::string& folder);
+
 // A NoNpDrm dump copied by hand into the game folder's vita/ (a phone's way: no dialogs there) - its
 // folder as it was dumped (app/, addcont/ beside it), the app folder or ux0 -, its files still
 // encrypted: decrypted into vita/<id>/ (the trilogy's PCSG00457/) as runSetup would, with a progress
