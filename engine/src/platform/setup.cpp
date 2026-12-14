@@ -1551,6 +1551,16 @@ int apkOfGame(const SetupGame& g, const std::string& apk, const std::string& des
     return namesPackage(g, t8) || namesPackage(g, t16[0]) || namesPackage(g, t16[1]) ? 1 : 0;
 }
 
+// the name an unpacked bundle's entry gets in android/: an APK's without the package in it carries it in front
+// ("com.square_enix.chaosrings.googleplay.base.apk") - android/ can be a game folder the other ports share, and their
+// bundles' APKs have the same names (base.apk, split_config.*.apk): one's would set another's aside and replace it.
+// (findAndroid tries every APK beside the OBB: the name doesn't matter to it; an earlier unpack's base.apk still works)
+std::string bundleOut(const SetupGame& g, const std::string& entry) {
+    const std::string n = baseName(entry), pkg = lowered(g.package);
+    if (pkg.empty() || !endsWith(lowered(n), ".apk") || lowered(n).find(pkg) != std::string::npos) return n;
+    return std::string(g.package) + "." + n;
+}
+
 // `bundle`'s OBB and APKs unpacked into `dest` (each by its .cr1.part, those there already at their size kept); `made`
 // what was written. A .zip without the game's OBB isn't one (not any zip lying there). One found dropped in (`dropped`,
 // installDroppedAndroid's) is unpacked only when shown to be the game's (gameBundle: `other` then - nothing written).
@@ -1584,10 +1594,10 @@ bool unbundleAndroid(const SetupGame& g, const std::string& bundle, const std::s
     uint64_t total = 0, done = 0;
     std::vector<ZipEntry> todo;
     for (const ZipEntry& e : parts)
-        if (fileBytes(dest + baseName(e.name)) != e.size || e.size == 0) todo.push_back(e), total += e.size; // (unpacked before: kept)
+        if (fileBytes(dest + bundleOut(g, e.name)) != e.size || e.size == 0) todo.push_back(e), total += e.size; // (unpacked before: kept)
     bool ok = true;
     for (const ZipEntry& e : todo) {
-        const std::string to = dest + baseName(e.name), part = partOf(to);
+        const std::string to = dest + bundleOut(g, e.name), part = partOf(to);
         ok = unpackEntry(f, e, part, error, [&](uint64_t n) {
             if (progress && total) progress(double(done + n) / double(total));
         });
@@ -1604,7 +1614,7 @@ bool unbundleAndroid(const SetupGame& g, const std::string& bundle, const std::s
     if (ok && shown != 1) { // (a pick not shown to be the game's by its names: one of its APKs names the package, or it's taken out)
         int apk = 0; // (1 one names it; -1 none does, one not known)
         for (const ZipEntry& e : parts) {
-            const int got = endsWith(lowered(e.name), ".apk") ? apkOfGame(g, dest + baseName(e.name), dest) : 0;
+            const int got = endsWith(lowered(e.name), ".apk") ? apkOfGame(g, dest + bundleOut(g, e.name), dest) : 0;
             if (got > 0) {
                 apk = 1;
                 break;
