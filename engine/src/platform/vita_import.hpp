@@ -915,8 +915,12 @@ inline void write(const fs::path &p, const std::string &s) {
 // own too (Commit: CR1's data.dat made from it), or taken it back. The native installer's also names its stage ("stage"),
 // each staged file's size, CRC-32 and whether it replaced a save ("files"), and the game's own files as they were when it
 // began ("watch"): a start that finds it finishes the import from there (resume). Its folders are named as they lie
-// beside it, in the profile folder. While one is there no other import begins in the profile
+// beside it, in the profile folder. While one is there tools/import_vita_save.py begins no other import in the profile; the
+// game's import (install) keeps it beside its own, renamed kPendingAside + a unique part + ".json" (a phone's player can't
+// delete the hidden file): resume never looks at one of those - never replayed, never told again -, its record of where
+// that import's backup is kept for the player
 inline constexpr const char kPending[] = ".vita-import-pending.json";
+inline constexpr const char kPendingAside[] = ".vita-import-pending-";
 // The profile's import lock, beside the marker: one import or recovery in a profile at a time - the game's (install,
 // resume) and tools/import_vita_save.py's -, held from before the marker is looked at until the files are in place, the game's
 // step done and the marker gone. The system lets go of it when the run ends, however it ends; the file stays (`busy`: another run
@@ -1056,12 +1060,7 @@ inline std::string install(const Plan &plan, const std::string &destination,
         throw Error(lock.busy ? "Another import into this profile is running." : "Cannot write imported saves.");
     const fs::path stage = dest / (".vita-import-" + unique()), backup = dest / ("vita-backup-" + unique()),
                    pending = dest / kPending;
-    // (an earlier import a start couldn't finish - or the converter's, cut short -: its marker is all that finishes or
-    // tells it, never replaced by this one's)
-    std::error_code there; // (not_found alone is none there - one that can't be looked at is taken as there)
-    if (fs::symlink_status(pending, there).type() != fs::file_type::not_found)
-        throw Error("An earlier import into this profile didn't finish: start the game again to finish it, or put back the "
-                    "saves from its vita-backup folder and delete " + pending.u8string() + ".");
+    fs::path aside; // (an earlier import's marker, set aside below: put back if this one is taken back whole)
     std::map<std::string, std::optional<std::string>> watched;
     for (const auto &name : watch) {
         if (!plainName(name) || plan.files.count(name) || name == kPending || name == kLock)
@@ -1091,10 +1090,19 @@ inline std::string install(const Plan &plan, const std::string &destination,
             for (const auto &name : existing)
                 fs::copy_file(dest / fs::u8path(name), backup / fs::u8path(name));
         }
-        // (the marker, every file staged and backed up: written whole in the stage, then put in place)
+        // (the marker, every file staged and backed up: written whole in the stage, then put in place. One already there -
+        // an earlier import the start couldn't finish: the converter's cut short, one that can't be read, its stage gone or
+        // damaged; one it can finish was finished at the start - is kept beside it, renamed (CRO-U dcecac0, CR3-U bd4875d):
+        // its record of where that import's backup is never lost, and never refused either - a phone's player can't delete
+        // the hidden file to import again. resume() looks at kPending alone: one set aside is never replayed nor told again)
         write(stage / kPending, pendingRecord(stage.filename().u8string(),
                                               existing.empty() ? std::string() : backup.filename().u8string(),
                                               plan.files, existing, watched));
+        if (std::error_code had; fs::symlink_status(pending, had).type() != fs::file_type::not_found) { // (one that can't be looked at: there)
+            const fs::path to = dest / (kPendingAside + unique() + ".json");
+            fs::rename(pending, to); // (throws: nothing placed yet, undone - the earlier marker where it was)
+            aside = to;
+        }
         fs::rename(stage / kPending, pending);
         marked = true;
         for (const auto &[name, data] : plan.files) {
@@ -1125,6 +1133,10 @@ inline std::string install(const Plan &plan, const std::string &destination,
             if (marked)
                 fs::remove(pending, ignored);
             fs::remove_all(stage, ignored);
+            // (the earlier import's marker set aside back in its place: the profile as it was before this one - never
+            // over a marker still there)
+            if (!aside.empty() && fs::symlink_status(pending, ignored).type() == fs::file_type::not_found)
+                fs::rename(aside, pending, ignored);
         }
         if (!restored)
             throw Error("Import failed. Restore your previous saves from " + backup.u8string());

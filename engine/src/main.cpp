@@ -1394,12 +1394,13 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
                 "backup kept: %s", resumed.detail.c_str());
         break;
     case vitaimport::Resumed::MarkerLeft: SDL_Log("vita import: an interrupted import finished, but %s", resumed.detail.c_str()); break;
-    case vitaimport::Resumed::Unknown: // (never replayed: how many of its files are in place isn't known - the player's to put right)
+    case vitaimport::Resumed::Unknown: // (never replayed: how many of its files are in place isn't known - the player's to put right,
+        // or a new import from Options sets its marker aside - .vita-import-pending-<unique>.json, never looked at here again)
         SDL_Log("vita import: an import this game doesn't finish (the converter's) was cut short; how many of its files are in "
                 "place isn't known; left as it is: %s", resumed.detail.c_str());
         told = tr("An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the "
                   "imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then "
-                  "delete .vita-import-pending.json from the save folder.");
+                  "delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options.");
         break;
     case vitaimport::Resumed::Undone:
         SDL_Log("vita import: an interrupted import was taken back (%s): %s", resumed.restored ? "every file" : "NOT every file",

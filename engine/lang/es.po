@@ -580,9 +580,9 @@ msgstr ""
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder."
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
 msgstr ""
-"Una importación de partidas de Vita con el conversor (tools/import_vita_save.py) se interrumpió: puede que algunas partidas sean las importadas y otras las de antes. Restaura las partidas de su carpeta de copia de seguridad si creó una y luego borra .vita-import-pending.json de la carpeta de partidas."
+"Una importación de partidas de Vita con el conversor (tools/import_vita_save.py) se interrumpió: puede que algunas partidas sean las importadas y otras las de antes. Restaura las partidas de su carpeta de copia de seguridad si creó una y luego borra .vita-import-pending.json de la carpeta de partidas, o vuelve a importar las partidas de Vita desde las Opciones."
 
 #: src/main.cpp
 msgid ""

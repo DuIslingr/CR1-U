@@ -553,9 +553,9 @@ msgstr "Vita存檔的匯入被中斷，只完成了一部分：部分存檔已�
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder."
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
 msgstr ""
-"轉換工具（tools/import_vita_save.py）匯入 Vita 存檔時被中斷：部分存檔可能是匯入的，其餘仍是之前的。如果它建立了備份資料夾，請從中放回存檔，然後從存檔資料夾中刪除 .vita-import-pending.json。"
+"轉換工具（tools/import_vita_save.py）匯入 Vita 存檔時被中斷：部分存檔可能是匯入的，其餘仍是之前的。如果它建立了備份資料夾，請從中放回存檔，然後從存檔資料夾中刪除 .vita-import-pending.json；或者在選項中重新匯入 Vita 存檔。"
 
 #: src/main.cpp
 msgid ""

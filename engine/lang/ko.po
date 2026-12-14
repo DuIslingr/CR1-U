@@ -556,9 +556,9 @@ msgstr ""
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder."
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
 msgstr ""
-"변환 도구(tools/import_vita_save.py)로 진행하던 Vita 세이브 가져오기가 중단되었습니다. 일부 세이브는 가져온 것이고 나머지는 이전 것일 수 있습니다. 백업 폴더가 만들어졌다면 그 안의 세이브를 되돌려 놓은 뒤, 세이브 폴더에서 .vita-import-pending.json 을 삭제하세요."
+"변환 도구(tools/import_vita_save.py)로 진행하던 Vita 세이브 가져오기가 중단되었습니다. 일부 세이브는 가져온 것이고 나머지는 이전 것일 수 있습니다. 백업 폴더가 만들어졌다면 그 안의 세이브를 되돌려 놓은 뒤, 세이브 폴더에서 .vita-import-pending.json 을 삭제하거나, 옵션에서 Vita 세이브를 다시 가져오세요."
 
 #: src/main.cpp
 msgid ""

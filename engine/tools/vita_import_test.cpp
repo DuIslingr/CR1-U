@@ -111,6 +111,16 @@ int installStopped(const char *self, const fs::path &dest, int stopAfter) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 #endif
 }
+// the markers an import set aside in `d` (kPendingAside...json: an earlier one it found there), each one's bytes
+std::vector<std::string> setAside(const fs::path &d) {
+    std::vector<std::string> kept;
+    for (const auto &f : fs::directory_iterator(d)) {
+        const std::string name = f.path().filename().u8string();
+        if (name.rfind(kPendingAside, 0) == 0 && name.size() > 5 && name.compare(name.size() - 5, 5, ".json") == 0)
+            kept.push_back(content(f.path()));
+    }
+    return kept;
+}
 fs::path only(const fs::path &d, const std::string &prefix) {
     fs::path found;
     for (const auto &f : fs::directory_iterator(d))
@@ -271,11 +281,16 @@ int main(int argc, char **argv) {
             const Resumed unknown = resume(tool.u8string());
             check(unknown.outcome == Resumed::Unknown && fs::exists(tool / kPending) && content(tool / "save1.txt") == "old",
                   "The desktop tool's marker was acted on, or told as none of its files in place");
-            // (no import begins over it - nor over one of the game's that a start couldn't finish)
-            rejects([&] { install(interruptedPlan(), tool.u8string()); });
-            check(content(tool / "save1.txt") == "old" && content(tool / kPending).find("outputs") != std::string::npos &&
-                      only(tool, ".vita-import-").empty(),
-                  "An import began over an earlier one's marker");
+            // (a new import over it: that marker kept beside it, set aside - its record of the converter's backup -, the
+            // import done; a start after it never replays the one set aside, nor tells it again)
+            const std::string toolRecord = content(tool / kPending);
+            install(interruptedPlan(), tool.u8string());
+            check(content(tool / "save1.txt") == "new 1" && !fs::exists(tool / kPending) && only(tool, ".vita-import-").empty() &&
+                      setAside(tool) == std::vector<std::string>{toolRecord},
+                  "A new import over the converter's marker refused, or that marker not kept beside it");
+            check(resume(tool.u8string()).outcome == Resumed::None && content(tool / "save1.txt") == "new 1" &&
+                      setAside(tool).size() == 1 && !fs::exists(tool / kPending),
+                  "A marker set aside replayed or told at the next start");
             write(tool / kPending, "{\"backup\": \"/elsewhere/vita-backup-1\"}\n");
             check(resume(tool.u8string()).backup == "/elsewhere/vita-backup-1", "The desktop tool's backup not named");
             write(tool / kPending, "not json");
@@ -323,6 +338,19 @@ int main(int argc, char **argv) {
             }
             check(resume(held.u8string()).outcome == Resumed::Finished && content(held / "save2.txt") == "new 2",
                   "An import not recovered once the lock was let go");
+            // a new import over a marker of the game's its start couldn't finish (its stage gone): that marker kept beside
+            // it, the import done - the next start doesn't look at the one set aside
+            const fs::path over = stopped("interrupted-then-imported");
+            const std::string earlier = content(over / kPending);
+            for (const fs::directory_entry &e : fs::directory_iterator(over)) // (its stage gone: nothing to finish from)
+                if (e.is_directory() && e.path().filename().u8string().rfind(".vita-import-", 0) == 0)
+                    fs::remove_all(e.path());
+            check(resume(over.u8string()).outcome == Resumed::Partial && fs::exists(over / kPending),
+                  "A marker whose stage is gone finished, or its marker removed");
+            install(interruptedPlan(), over.u8string());
+            check(setAside(over) == std::vector<std::string>{earlier} && content(over / "save2.txt") == "new 2" &&
+                      !fs::exists(over / kPending) && resume(over.u8string()).outcome == Resumed::None,
+                  "A new import lost the record of an earlier unfinished one, didn't finish, or the next start replayed it");
 #ifndef _WIN32
             // a stage whose files can't be moved out (its folder read-only): the slot keeps the previous save - it's
             // replaced in one step, never removed first
@@ -396,6 +424,16 @@ int main(int argc, char **argv) {
             check(install(interruptedPlan(), direct.u8string(), {}, nullptr, accept).size() > 0 && got.size() == 4 &&
                       content(direct / "save1.txt") == "new 1" && !fs::exists(direct / kPending),
                   "An accepted import not in place");
+            // refused over an earlier import's marker (set aside first): taken back whole, that marker back in its place
+            const fs::path overRefused = root / "commit-refused-over-marker";
+            fs::create_directory(overRefused);
+            write(overRefused / "save1.txt", "old");
+            const std::string converter = "{\"backup\": null, \"outputs\": [\"save1.txt\"]}\n";
+            write(overRefused / kPending, converter);
+            rejects([&] { install(interruptedPlan(), overRefused.u8string(), {}, nullptr, refuse); });
+            check(content(overRefused / "save1.txt") == "old" && content(overRefused / kPending) == converter &&
+                      setAside(overRefused).empty() && only(overRefused, ".vita-import-").empty(),
+                  "A refused import over an earlier marker didn't put that marker back");
         }
         std::cout << "interrupted import: finished at the next start, refused from a bad stage passed\n";
         Bytes corrupt = read(root / "PCSG00497/SAVEDATA0001.bin");

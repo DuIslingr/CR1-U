@@ -4262,8 +4262,8 @@ int timingSelfTest(App& app) {
 // when it was done but the marker not yet gone, nor over a save made since (that save kept, the import taken back) -; one
 // that can't be made: the import's files taken back (the backup's copies put back, those it added removed, one whose copy
 // can't be read left as it is), the player told. Partly finished (its marker there), the per-pair files aren't made into
-// data.dat; the converter's marker is never replayed, told; Options' Import is refused while a marker is there (a folder
-// of its own in the profile)
+// data.dat; the converter's marker is never replayed, told; Options' Import over a marker there sets it aside
+// (.vita-import-pending-<unique>.json: never replayed nor told again) and goes through (a folder of its own in the profile)
 int resumedImportSelfTest(App& app) {
     namespace fs = std::filesystem;
     const std::string keep = app.saveDirOverride;
@@ -4356,35 +4356,44 @@ int resumedImportSelfTest(App& app) {
     r = vitaimport::resume(app.saveDirOverride, commit);
     check(r.outcome == vitaimport::Resumed::Finished && there("data.dat") && text("save2.dat") == imported && !pending(),
           "a half-finished import not made into data.dat once finished");
-    // the converter's marker (no stage): never replayed, its backup named; Options' Import refused while it's there
-    put(dir / vitaimport::kPending, "{\"backup\": \"/elsewhere/vita-backup-1\", \"outputs\": [\"save1.dat\"]}\n");
+    // the converter's marker (no stage): never replayed, its backup named
+    const std::string converter = "{\"backup\": \"/elsewhere/vita-backup-1\", \"outputs\": [\"save1.dat\"]}\n";
+    put(dir / vitaimport::kPending, converter);
     r = vitaimport::resume(app.saveDirOverride, commit);
     check(r.outcome == vitaimport::Resumed::Unknown && r.backup == "/elsewhere/vita-backup-1" && pending(),
           "the converter's marker acted on, or its backup not named");
+    const auto setAside = [&] { // (the markers an import set aside: each one's bytes)
+        std::vector<std::string> kept;
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator(dir, ec))
+            if (e.path().filename().u8string().rfind(vitaimport::kPendingAside, 0) == 0) {
+                size_t n = 0;
+                void* b = SDL_LoadFile(e.path().u8string().c_str(), &n);
+                kept.push_back(b ? std::string(static_cast<const char*>(b), n) : std::string());
+                SDL_free(b);
+            }
+        return kept;
+    };
+    // Options' Import over it: that marker set aside (its record kept - a phone's player can't delete it), data.dat made
+    // inside the import (its marker gone after); the next start neither replays nor tells the one set aside
     vitaimport::Plan plan;
-    plan.slots = 1, plan.files = {{"save1.dat", imported}};
-    bool refused = false;
-    try {
-        vitaimport::install(plan, app.saveDirOverride, {}, nullptr, commit, {"data.dat"});
-    } catch (const std::exception&) {
-        refused = true;
-    }
-    check(refused && text("save1.dat") == imported && pending(), "an import begun over an earlier one's marker");
-    SDL_RemovePath((dir / vitaimport::kPending).u8string().c_str());
-    // Options' Import: data.dat made inside it (its marker gone after); one data.dat can't be made from: taken back
     const std::string before = text("data.dat");
     save.map = 96;
     const std::string other = cr::saveText(save); // (another Vita save: data.dat made from it isn't the one before)
-    plan.files = {{"save1.dat", other}, {"resume.dat", other}};
+    plan.slots = 1, plan.files = {{"save1.dat", other}, {"resume.dat", other}};
     try {
         vitaimport::install(plan, app.saveDirOverride, {}, nullptr, commit, {"data.dat"});
     } catch (const std::exception& e) {
         check(false, e.what());
     }
     check(text("data.dat") != before && !pending(), "Options' Import: data.dat made inside it");
+    check(setAside() == std::vector<std::string>{converter}, "an import over the converter's marker: that marker not kept beside it");
+    r = vitaimport::resume(app.saveDirOverride, commit);
+    check(r.outcome == vitaimport::Resumed::None && setAside().size() == 1 && !pending(),
+          "a marker set aside replayed or told at the next start");
     const std::string made = text("data.dat");
     plan.files = {{"save1.dat", "BAD1"}, {"save3.dat", "BAD3"}};
-    refused = false;
+    bool refused = false;
     try {
         vitaimport::install(plan, app.saveDirOverride, {}, nullptr, commit, {"data.dat"});
     } catch (const std::exception&) {

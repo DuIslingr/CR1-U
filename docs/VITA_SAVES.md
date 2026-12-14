@@ -30,10 +30,16 @@ made already). If the game was saved since the import began (a start that couldn
 is kept and the import is taken back: the files it replaced are put back from its `vita-backup-...` folder, those
 it added removed, and the game says so - import again to use the Vita saves. An import that can only be partly
 finished is told before the title; its marker, staged files and backup are kept for the next start, and until it
-is finished `data.dat` isn't made from the per-pair files (half of them may be the import's). While a marker is
-there no new import begins. The profile's `.vita-import.lock` lets one import (the game's or the converter's
-below) or recovery run at a time. The game never finishes the converter's import: one cut short is told at the
-start - put back the saves from the backup folder it names, if it made one, then delete the marker.
+is finished `data.dat` isn't made from the per-pair files (half of them may be the import's). The profile's
+`.vita-import.lock` lets one import (the game's or the converter's below) or recovery run at a time. The game never
+finishes the converter's import: one cut short is told at the start - put back the saves from the backup folder it
+names, if it made one, then delete the marker, or import again from Options.
+
+A marker a start can't finish (the converter's, one that can't be read, one whose staged files are gone or damaged)
+doesn't stop a new import from Options - on a phone the hidden file can't be deleted. The new import keeps it beside
+its own, renamed `.vita-import-pending-<unique>.json`, so its record of where that import's backup is stays; no start
+finishes or tells one set aside again. If the new import fails and is taken back, the earlier marker is put back in
+its place. The converter itself still refuses to begin while `.vita-import-pending.json` is there.
 
 This covers a game that stops - not a power cut or a system crash: files are renamed into place without being
 forced to the disk first (no fsync, as for every save - [STORAGE_SAFETY.md](STORAGE_SAFETY.md)), so after one
