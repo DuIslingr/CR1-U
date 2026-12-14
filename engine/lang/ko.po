@@ -28,9 +28,21 @@ msgstr "성능"
 msgid "Ultra Perf."
 msgstr "울트라 성능"
 
-#: src/app/app.hpp src/app/scene_fx.cpp
+#: src/app/app.hpp src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Off"
 msgstr "끄기"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (not found)"
+msgstr "{0} (찾을 수 없음)"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (next start)"
+msgstr "{0} (다음 실행 시)"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "게임 데이터"
 
 #: src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Quit Game"
@@ -136,18 +148,6 @@ msgid "None"
 msgstr "없음"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "게임 데이터"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (next start)"
-msgstr "{0} (다음 실행 시)"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (not found)"
-msgstr "{0} (찾을 수 없음)"
-
-#: src/app/scene_fx.cpp
 msgid "Vita Assets"
 msgstr "Vita 에셋"
 
@@ -157,8 +157,13 @@ msgstr "Vita판만으로 실행 중: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: none"
-msgstr "결정: Vita판의 PCSG00497 폴더(텍스처, 음성, 음악, 스크립트). 좌/우: 없음"
+"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "결정: Vita판의 PCSG00497 폴더(텍스처, 음성, 음악, 스크립트). 좌/우: 켜기/끄기"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "게임 폴더의 vita/에 있는 Vita판(텍스처, 음성, 음악, 스크립트). 좌/우: 켜기/끄기"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -170,8 +175,13 @@ msgstr "Android판만으로 실행 중: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
-msgstr "결정: Android판의 main.*.obb와 APK가 있는 폴더(텍스처와 전용 그림). 좌/우: 없음"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
+msgstr "결정: Android판의 main.*.obb와 APK가 있는 폴더(텍스처와 전용 그림). 좌/우: 켜기/끄기"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr "게임 폴더의 android/에 있는 Android판(텍스처와 전용 그림). 좌/우: 켜기/끄기"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"

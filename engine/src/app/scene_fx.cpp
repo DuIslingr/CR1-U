@@ -966,48 +966,60 @@ std::vector<OptRow> optionRows(App& app, int page) {
         rows.back().enabled = app.optionsFromTitle;
         rows.back().hint = app.optionsFromTitle ? tr("Choose your decrypted Vita save export. Existing saves will be backed up.")
                                                : tr("Import saves from the title screen's Options.");
-        { // the Vita copy to take assets from (a folder dialog; Left / Right: none)
-            std::string shown = tr("None");
-            if (!app.vitaPath.empty()) {
-                std::string p = app.vitaPath;
-                while (p.size() > 1 && p.back() == '/') p.pop_back();
-                shown = p.substr(p.rfind('/') + 1);
+#ifdef SDL_PLATFORM_ANDROID // (no folder dialog there: the copies in the game folder's vita/ and android/, on or off)
+        constexpr bool addOnPick = false;
+#else
+        constexpr bool addOnPick = true;
+#endif
+        // the copy an add-on row will use - a folder chosen, else the one found in the game folder; "" none (off) - and
+        // how it reads: its folder's name, Off, "(next start)" while this run has another, "(not found)"
+        const auto addOnShown = [&](const std::string& chosen, const std::string& foundCopy, bool none, const std::string& loaded,
+                                    bool open) {
+            const std::string want = none ? std::string() : !chosen.empty() ? chosen : foundCopy;
+            std::string shown = none ? tr("Off") : tr("None");
+            if (!want.empty()) {
+                std::string p = want;
+                while (p.size() > 1 && (p.back() == '/' || p.back() == '\\')) p.pop_back();
+                const size_t slash = p.find_last_of("/\\");
+                shown = slash == std::string::npos ? p : p.substr(slash + 1);
                 if (shown.size() > 18) shown = shown.substr(0, 17) + "~";
             }
-            if (app.vitaOnly) shown = tr("The game's data");
-            else if (app.vitaPath != app.vitaLoaded) shown = trf("{0} (next start)", {shown});
-            else if (!app.vitaPath.empty() && !app.vita.isOpen()) shown = trf("{0} (not found)", {shown});
+            if (want != loaded) shown = trf("{0} (next start)", {shown});
+            else if (!want.empty() && !open) shown = trf("{0} (not found)", {shown});
+            return shown;
+        };
+        { // the Vita copy to take assets from (Enter: a folder dialog; Left / Right: on or off)
+            const std::string shown = app.vitaOnly ? std::string(tr("The game's data"))
+                                    : addOnShown(app.vitaPath, app.vitaFound, app.vitaNone, app.vitaLoaded, app.vita.isOpen());
             value(tr("Vita Assets"), shown, [&app](int dir) {
                 if (app.vitaOnly) return; // (it is the whole game here)
-                if (dir == 0) chooseVitaFolder(app);
-                else if (!app.vitaPath.empty()) app.vitaPath.clear(), app.vitaNote.clear(), saveMix(app);
+                if (dir == 0 && addOnPick) chooseVitaFolder(app);
+                else app.vitaNone = !app.vitaNone, app.vitaNote.clear(), saveMix(app);
             });
             rows.back().enabled = !app.vitaOnly && !app.androidOnly;
             rows.back().hint = app.vitaOnly ? trf("Running from the Vita copy alone: {0}", {app.vitaRoot})
                                : !app.vitaNote.empty() ? app.vitaNote
-                               : tr("Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: none");
+                               : addOnPick ? tr("Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; "
+                                                "Left / Right: on or off")
+                                           : tr("The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; "
+                                                "Left / Right: on or off");
         }
-        { // the Android copy to take assets from (a folder holding its main.*.obb and APK; Left / Right: none)
-            std::string shown = tr("None");
-            if (!app.androidPath.empty()) {
-                std::string p = app.androidPath;
-                while (p.size() > 1 && p.back() == '/') p.pop_back();
-                shown = p.substr(p.rfind('/') + 1);
-                if (shown.size() > 18) shown = shown.substr(0, 17) + "~";
-            }
-            if (app.androidOnly) shown = tr("The game's data");
-            else if (app.androidPath != app.androidLoaded) shown = trf("{0} (next start)", {shown});
-            else if (!app.androidPath.empty() && !app.android.isOpen()) shown = trf("{0} (not found)", {shown});
+        { // the Android copy to take assets from (a folder holding its main.*.obb and APK)
+            const std::string shown = app.androidOnly ? std::string(tr("The game's data"))
+                                    : addOnShown(app.androidPath, app.androidFound, app.androidNone, app.androidLoaded,
+                                                 app.android.isOpen());
             value(tr("Android Assets"), shown, [&app](int dir) {
                 if (app.androidOnly) return; // (it is the whole game here)
-                if (dir == 0) chooseAndroidFolder(app);
-                else if (!app.androidPath.empty()) app.androidPath.clear(), app.androidNote.clear(), saveMix(app);
+                if (dir == 0 && addOnPick) chooseAndroidFolder(app);
+                else app.androidNone = !app.androidNone, app.androidNote.clear(), saveMix(app);
             });
             rows.back().enabled = !app.vitaOnly && !app.androidOnly;
             rows.back().hint = app.androidOnly ? trf("Running from the Android release alone: {0}", {app.android.path()})
                                : !app.androidNote.empty() ? app.androidNote
-                               : tr("Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art "
-                                    "only it has; Left / Right: none");
+                               : addOnPick ? tr("Enter: a folder with your Android copy's main.*.obb and its APK - its textures and "
+                                                "the art only it has; Left / Right: on or off")
+                                           : tr("The Android copy in the game folder's android/ - its textures and the art only it "
+                                                "has; Left / Right: on or off");
         }
         const auto speed = [&](const char* label, int* x, const char* what) { // (Off, 2x .. 5x)
             value(label, *x > 1 ? std::to_string(*x) + "x" : std::string(tr("Off")), [&app, x](int dir) {

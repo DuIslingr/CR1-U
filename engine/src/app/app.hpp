@@ -185,6 +185,8 @@ struct App {
     std::string vitaPath;                  // the setting (applies at the next start)
     std::string vitaLoaded;                // what this run opened
     std::string vitaNote;                  // Options: the last folder chosen's outcome
+    std::string vitaFound;                 // the copy found in vita/ (used while vitaPath is "": not written to settings.ini)
+    bool vitaNone = false;                 // turned off (settings.ini's vita=none): no Vita assets, not the one found either
     std::string vitaRoot;                  // its CR1 folder (resources/, sound/)
     std::string vitaSound;                 // its sound/ folder (with the trailing '/')
     bool vitaOnly = false;                 // no iOS data: the Vita copy is the whole game
@@ -196,6 +198,8 @@ struct App {
     // settings.ini's android=): its expansion file's textures (8-bit palettes where the iPad's
     // are PVRTC) and the art only it has (docs/ANDROID.md), its table read from the APK beside it
     std::string androidPath, androidLoaded, androidNote;
+    std::string androidFound;              // the copy found in android/ (used while androidPath is "")
+    bool androidNone = false;              // turned off (settings.ini's android=none)
     cr::ObbArchive android;
     bool androidOnly = false;              // no iOS data: the Android release is the whole game
     int androidTextures = 0;

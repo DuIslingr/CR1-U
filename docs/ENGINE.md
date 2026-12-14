@@ -501,8 +501,9 @@ c101/c102/c104/m207a, 2026-10-12).
       Spanish 420.3); one German line of the Lite edition's ending (j001_d01 2205, 517.6) does not
 - [x] Vita assets (Options, Game, Vita Assets: pick your copy's PCSG00497 folder - saved as
       settings.ini's `vita=`, used from the next start - or `--vita <folder | cr1.psarc>`, `CR_VITA`;
-      `--vita none` for a run without): from your Vita copy the textures and model packages
-      (lossless where the iPad files are PVRTC / RGBA4444: portraits, the UI sheet, many model
+      `--vita none` for a run without; Left / Right in Options turns it off - a copy found in `vita/`
+      too -, saved as `vita=none`, which leaves a Vita copy that is the whole game in use): from
+      your Vita copy the textures and model packages (lossless where the iPad files are PVRTC / RGBA4444: portraits, the UI sheet, many model
       textures; art the Vita redrew for its own screens keeps the iOS version), the scripts (every
       `.evt` but the boot area's, which is Vita-only code: all eight languages and the voice cues,
       also over 1.0.1's data), the voices (48 kHz

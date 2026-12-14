@@ -28,9 +28,21 @@ msgstr "效能"
 msgid "Ultra Perf."
 msgstr "極致效能"
 
-#: src/app/app.hpp src/app/scene_fx.cpp
+#: src/app/app.hpp src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Off"
 msgstr "關閉"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (not found)"
+msgstr "{0}（找不到）"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (next start)"
+msgstr "{0}（下次啟動）"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "遊戲資料"
 
 #: src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Quit Game"
@@ -134,18 +146,6 @@ msgid "None"
 msgstr "無"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "遊戲資料"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (next start)"
-msgstr "{0}（下次啟動）"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (not found)"
-msgstr "{0}（找不到）"
-
-#: src/app/scene_fx.cpp
 msgid "Vita Assets"
 msgstr "Vita素材"
 
@@ -155,8 +155,13 @@ msgstr "僅使用Vita版執行：{0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: none"
-msgstr "確定：選擇Vita版的PCSG00497資料夾（使用其材質、語音、音樂與腳本）；左/右：無"
+"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "確定：選擇Vita版的PCSG00497資料夾（使用其材質、語音、音樂與腳本）；左/右：開啟或關閉"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "遊戲資料夾vita/中的Vita版（使用其材質、語音、音樂與腳本）；左/右：開啟或關閉"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -168,8 +173,13 @@ msgstr "僅使用Android版執行：{0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
-msgstr "確定：選擇含Android版main.*.obb與APK的資料夾（使用其材質與獨有美術）；左/右：無"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
+msgstr "確定：選擇含Android版main.*.obb與APK的資料夾（使用其材質與獨有美術）；左/右：開啟或關閉"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr "遊戲資料夾android/中的Android版（使用其材質與獨有美術）；左/右：開啟或關閉"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"

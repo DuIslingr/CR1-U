@@ -127,7 +127,7 @@ option back.
 | Lock Screen Orientation | On / Off (the original's) |
 | Control Hints | On / Off - the key help and status overlay (also F3) |
 | Import Vita Saves | Choose Folder - on the title screen's Options only, see [Saves](#saves) |
-| Vita Assets / Android Assets | the add-on copy's folder (Enter picks it), or None (Left / Right) |
+| Vita Assets / Android Assets | the add-on copy in use - its folder's name: one found in `vita/` / `android/`, or one Enter picks (on Android there is no folder dialog: the game folder's `vita/` / `android/`) - or Off (Left / Right turns it on or off, from the next start) |
 | Field Speed / Battle Speed | Off, 2x, 3x, 4x, 5x - see [Gameplay options](#gameplay-options) |
 | Swap ○ and × | Off (○ confirms, as on the Vita) / On |
 | Instruction Manual | the original's manual |

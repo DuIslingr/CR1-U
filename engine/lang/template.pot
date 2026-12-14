@@ -27,8 +27,20 @@ msgstr ""
 msgid "Ultra Perf."
 msgstr ""
 
-#: src/app/app.hpp src/app/scene_fx.cpp
+#: src/app/app.hpp src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Off"
+msgstr ""
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (not found)"
+msgstr ""
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (next start)"
+msgstr ""
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "The game's data"
 msgstr ""
 
 #: src/app/explore.cpp src/app/scene_fx.cpp
@@ -133,18 +145,6 @@ msgid "None"
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr ""
-
-#: src/app/scene_fx.cpp
-msgid "{0} (next start)"
-msgstr ""
-
-#: src/app/scene_fx.cpp
-msgid "{0} (not found)"
-msgstr ""
-
-#: src/app/scene_fx.cpp
 msgid "Vita Assets"
 msgstr ""
 
@@ -154,7 +154,12 @@ msgstr ""
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: none"
+"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -167,7 +172,12 @@ msgstr ""
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
 msgstr ""
 
 #: src/app/scene_fx.cpp

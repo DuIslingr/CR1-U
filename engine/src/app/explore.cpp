@@ -2197,6 +2197,73 @@ int controlHintsSelfTest(App& app) {
     return problems;
 }
 
+// Options' Vita Assets / Android Assets (CR1-U #10): a copy found in the game folder's vita/ / android/ named by its
+// folder, not "None (next start)"; Left / Right turns the add-on off and on again - settings.ini's vita=none /
+// android=none, read back by the next start -, a found copy too (an isolated settings file, as controlHintsSelfTest's)
+int addOnRowsSelfTest(App& app) {
+    const bool keepPersist = app.persist, keepVitaOnly = app.vitaOnly, keepAndroidOnly = app.androidOnly;
+    const bool keepVitaNone = app.vitaNone, keepAndroidNone = app.androidNone;
+    const std::string keepVita[] = {app.vitaPath, app.vitaLoaded, app.vitaNote, app.vitaFound};
+    const std::string keepAndroid[] = {app.androidPath, app.androidLoaded, app.androidNote, app.androidFound};
+    const char* oldEnv = SDL_getenv("CR_SAVE_DIR");
+    const bool hadEnv = oldEnv != nullptr;
+    const std::string keepEnv = oldEnv ? oldEnv : "";
+    const auto testDir = std::filesystem::temp_directory_path() / ("cr-addon-rows-test-" + std::to_string(SDL_GetTicksNS()));
+    if (!std::filesystem::create_directory(testDir)) return 1;
+    if (!SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", testDir.u8string().c_str(), true)) {
+        std::filesystem::remove(testDir);
+        return 1;
+    }
+    app.persist = true;
+    app.vitaOnly = app.androidOnly = false;
+    // (this run "opened" the Vita copy found in vita/ - not open here: "(not found)" -; the Android copy in android/ found
+    // while android=none, so not opened)
+    app.vitaPath.clear(), app.vitaNote.clear(), app.vitaNone = false;
+    app.vitaFound = app.vitaLoaded = "/game/vita/PCSG00497/";
+    app.androidPath.clear(), app.androidNote.clear(), app.androidLoaded.clear(), app.androidNone = true;
+    app.androidFound = "/game/android/";
+    const auto row = [&](const char* label) {
+        for (const OptRow& r : optionRows(app, 0))
+            if (r.label == tr(label)) return r;
+        return OptRow();
+    };
+    int problems = 0;
+    const auto check = [&](bool ok, const char* what) {
+        if (!ok) std::printf("  add-on rows: %s NOT as it should be\n", what), ++problems;
+    };
+    OptRow v = row("Vita Assets"), a = row("Android Assets");
+    check(v.act && v.enabled && v.valueText == trf("{0} (not found)", {"PCSG00497"}), "the found Vita copy named");
+    check(a.act && a.enabled && a.valueText == tr("Off"), "the Android add-on turned off");
+    if (v.act && a.act) {
+        v.act(1); // Off
+        check(app.vitaNone && storedSetting("vita=") == "none" && row("Vita Assets").valueText == trf("{0} (next start)", {tr("Off")}),
+              "Right: the Vita add-on off (vita=none)");
+        row("Vita Assets").act(-1); // On again
+        check(!app.vitaNone && storedSetting("vita=").empty() && row("Vita Assets").valueText == trf("{0} (not found)", {"PCSG00497"}),
+              "Left: the Vita add-on on again");
+        a.act(-1); // On: the copy found, from the next start
+        check(!app.androidNone && storedSetting("android=").empty() && row("Android Assets").valueText == trf("{0} (next start)", {"android"}),
+              "Left: the Android add-on on (the copy found, next start)");
+        row("Android Assets").act(1);
+        check(app.androidNone && storedSetting("android=") == "none", "Right: the Android add-on off again");
+    }
+    app.androidOnly = true; // (a copy that is the whole game: its row not changeable, android=none kept)
+    a = row("Android Assets");
+    check(!a.enabled && a.valueText == tr("The game's data"), "the whole game's row");
+    if (a.act) a.act(1);
+    check(app.androidNone, "the whole game's row: Left / Right does nothing");
+    SDL_RemovePath(settingsPath().c_str());
+    std::filesystem::remove(testDir);
+    if (hadEnv) SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", keepEnv.c_str(), true);
+    else SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR");
+    app.persist = keepPersist, app.vitaOnly = keepVitaOnly, app.androidOnly = keepAndroidOnly;
+    app.vitaNone = keepVitaNone, app.androidNone = keepAndroidNone;
+    app.vitaPath = keepVita[0], app.vitaLoaded = keepVita[1], app.vitaNote = keepVita[2], app.vitaFound = keepVita[3];
+    app.androidPath = keepAndroid[0], app.androidLoaded = keepAndroid[1], app.androidNote = keepAndroid[2], app.androidFound = keepAndroid[3];
+    std::printf("add-on rows: a found copy named, Left / Right on and off (settings.ini's none); %d problems\n", problems);
+    return problems;
+}
+
 // The field's rendering as CR1 2.2.0 draws it (Omega's 8e8c370 ported): npc_shodow's shadows, the
 // stage record's alpha model, the loaders' colours, the effects' depth writes, the fades, the front
 // fade's place, the planes and (2.2.0's data) the Options' Language row
@@ -4299,7 +4366,7 @@ int runSelfTest(App& app) {
     }
     if (SDL_getenv("CR_SELFTEST_LIFECYCLE")) return fieldLifecycleSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_MOBILE")) return scrListSelfTest() + mobileInputSelfTest(app) + mobileTransitionSelfTest(app) ? 1 : 0;
-    if (SDL_getenv("CR_SELFTEST_CONTROLS")) return controlHintsSelfTest(app) ? 1 : 0;
+    if (SDL_getenv("CR_SELFTEST_CONTROLS")) return controlHintsSelfTest(app) + addOnRowsSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_TROPHIES")) return trophiesSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_FIELD")) return fieldPresentationSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_FIELD_RENDER")) return fieldRenderSelfTest(app) ? 1 : 0;
@@ -4314,7 +4381,7 @@ int runSelfTest(App& app) {
         setMode(app, Mode::Maps);
         return battleSelfTest(app, frames, glErrors) ? 1 : 0;
     }
-    int glErrors = controlHintsSelfTest(app) + trophiesSelfTest(app) + fieldPresentationSelfTest(app) + fieldRenderSelfTest(app) +
+    int glErrors = controlHintsSelfTest(app) + addOnRowsSelfTest(app) + trophiesSelfTest(app) + fieldPresentationSelfTest(app) + fieldRenderSelfTest(app) +
                    scrListSelfTest(), frames = 0, failedModels = 0;
     setMode(app, Mode::Models);
     for (size_t i = 0; i < app.models.size(); ++i) {
