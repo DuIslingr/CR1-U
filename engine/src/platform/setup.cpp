@@ -1980,9 +1980,16 @@ bool ownStaged(const SetupGame& g, const std::string& dir, const char* kind, con
     const std::string k = kind, base = n.substr(0, n.size() - 5), b = lowered(base);
     if (isDir(dir + n) == (k == "android")) return false;
     if (k == "ios") return std::any_of(g.iosApps.begin(), g.iosApps.end(), [&](const std::string& app) { return lowered(app) == b; });
-    if (k == "android")
-        return *g.package && b.find(lowered(g.package)) != std::string::npos &&
-               (endsWith(b, ".obb") || endsWith(b, ".apk") || endsWith(b, ".apks") || endsWith(b, ".xapk"));
+    if (k == "android") { // (the whole package: followed by no more of a name - CR2's com.square_enix.chaosrings2gp
+        // starts with CR1's com.square_enix.chaosrings, so a bare "contains" would claim another port's files)
+        const std::string pkg = lowered(g.package);
+        bool whole = false;
+        for (size_t at = pkg.empty() ? std::string::npos : b.find(pkg); at != std::string::npos && !whole; at = b.find(pkg, at + 1)) {
+            const size_t end = at + pkg.size();
+            whole = end == b.size() || !(std::isalnum(static_cast<unsigned char>(b[end])) || b[end] == '_');
+        }
+        return whole && (endsWith(b, ".obb") || endsWith(b, ".apk") || endsWith(b, ".apks") || endsWith(b, ".xapk"));
+    }
     return *g.vitaId && base == g.vitaId; // (vita/, translation/)
 }
 // whether `n` is a copy this port set aside while its replacement went in: <name>.cr1.old, an earlier build's

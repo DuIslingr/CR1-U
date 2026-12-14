@@ -245,6 +245,7 @@ int main() {
                                       "ios/ChaosRingsOmegaHDeng.app.cro.part/x", "ios/ChaosRings.app.old/x", "ios/.unpacked", "android/base.apk.part",
                                       "android/base.apk.old", "android/main.110.com.square_enix.chaosringsomega.googleplay.obb.part",
                                       "android/main.1.com.square_enix.chaosrings2.obb.cr2.part", "android/x.apk.cro.old", "android/.cro.replacing",
+                                      "android/main.1.com.square_enix.chaosrings.googleplay2.obb.part", "android/com.square_enix.chaosrings.googleplay_hd.apk.part",
                                       "vita/.unpack/x", "vita/.addon.part/x", "vita/.cro.addon.part/x", "vita/.unpacked", "vita/PCSG00502.part/x",
                                       "vita/PCSG00502.old/x", "vita/PCSG00499.cro.old/x", "vita/PCSG00502.cr3.old/x", "translation/ru.part/x",
                                       "translation/ru.old/x", "translation/.unpack/x", "translation/.cro.unpack/x", "translation/.unpacked",
