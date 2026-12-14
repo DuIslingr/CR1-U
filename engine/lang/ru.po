@@ -28,9 +28,21 @@ msgstr "Производительность"
 msgid "Ultra Perf."
 msgstr "Ультра-произв."
 
-#: src/app/app.hpp src/app/scene_fx.cpp
+#: src/app/app.hpp src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Off"
 msgstr "Выкл."
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (not found)"
+msgstr "{0} (не найдено)"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (next start)"
+msgstr "{0} (после перезапуска)"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "Данные игры"
 
 #: src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Quit Game"
@@ -47,6 +59,12 @@ msgstr "{0} (фанатский перевод)"
 #: src/app/field_puzzle.cpp
 msgid "{0} (patched over English)"
 msgstr "{0} (поверх английского)"
+
+#: src/app/menus.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+"Сохранения Vita скопированы, но создать из них сохранение игры не удалось. По-прежнему используется прежнее сохранение; попробуйте импортировать ещё раз."
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -79,18 +97,6 @@ msgstr "Графика"
 #: src/app/scene_fx.cpp
 msgid "Cheats"
 msgstr "Читы"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
-msgstr ""
-"Сохранения Vita скопированы, но создать из них сохранение игры не удалось. По-прежнему используется прежнее сохранение; попробуйте импортировать ещё раз."
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr ""
-"Не удалось создать сохранение игры из сохранений Vita, и заменённые файлы не удалось вернуть полностью: их копии находятся в папке vita-backup в папке сохранений."
 
 #: src/app/scene_fx.cpp
 msgid "Text Language"
@@ -139,18 +145,6 @@ msgid "None"
 msgstr "Нет"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "Данные игры"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (next start)"
-msgstr "{0} (после перезапуска)"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (not found)"
-msgstr "{0} (не найдено)"
-
-#: src/app/scene_fx.cpp
 msgid "Vita Assets"
 msgstr "Ресурсы Vita"
 
@@ -160,9 +154,15 @@ msgstr "Игра запущена только из копии Vita: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: none"
+"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: on or off"
 msgstr ""
-"Enter: папка PCSG00497 копии Vita — её текстуры, голоса, музыка и скрипты; влево / вправо: нет"
+"Enter: папка PCSG00497 копии Vita — её текстуры, голоса, музыка и скрипты; влево / вправо: вкл. или выкл."
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr ""
+"Копия Vita в папке vita/ игры — её текстуры, голоса, музыка и скрипты; влево / вправо: вкл. или выкл."
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -174,9 +174,15 @@ msgstr "Игра запущена только из копии Android: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
 msgstr ""
-"Enter: папка с main.*.obb и APK копии Android — её текстуры и графика, которой больше нигде нет; влево / вправо: нет"
+"Enter: папка с main.*.obb и APK копии Android — её текстуры и графика, которой больше нигде нет; влево / вправо: вкл. или выкл."
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr ""
+"Копия Android в папке android/ игры — её текстуры и графика, которой больше нигде нет; влево / вправо: вкл. или выкл."
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"
@@ -565,6 +571,32 @@ msgstr "эта видеокарта не поддерживает FSR 3.1"
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
 msgstr "MetalFX — технология Apple, только для macOS"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr ""
+"Импорт сохранений Vita был прерван и завершён лишь частично: часть сохранений уже импортирована, остальные остались прежними. Игра попробует завершить его при следующем запуске."
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
+msgstr ""
+"Импорт сохранений Vita конвертером (tools/import_vita_save.py) был прерван: часть сохранений может быть импортированной, а часть — прежней. Верните сохранения из его папки резервной копии, если он её создал, затем удалите .vita-import-pending.json из папки сохранений — или импортируйте сохранения Vita заново из настроек."
+
+#: src/main.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"Не удалось создать сохранение игры из сохранений Vita, и заменённые файлы не удалось вернуть полностью: их копии находятся в папке vita-backup в папке сохранений."
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
+msgstr ""
+"Сохранения, сделанные до импорта, находятся в\n"
+"{0}"
 
 #: src/platform/setup.cpp
 msgid "Any file"

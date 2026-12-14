@@ -27,8 +27,20 @@ msgstr ""
 msgid "Ultra Perf."
 msgstr ""
 
-#: src/app/app.hpp src/app/scene_fx.cpp
+#: src/app/app.hpp src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Off"
+msgstr ""
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (not found)"
+msgstr ""
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (next start)"
+msgstr ""
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "The game's data"
 msgstr ""
 
 #: src/app/explore.cpp src/app/scene_fx.cpp
@@ -45,6 +57,11 @@ msgstr ""
 
 #: src/app/field_puzzle.cpp
 msgid "{0} (patched over English)"
+msgstr ""
+
+#: src/app/menus.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
 msgstr ""
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
@@ -77,16 +94,6 @@ msgstr ""
 
 #: src/app/scene_fx.cpp
 msgid "Cheats"
-msgstr ""
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
-msgstr ""
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -133,18 +140,6 @@ msgid "None"
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr ""
-
-#: src/app/scene_fx.cpp
-msgid "{0} (next start)"
-msgstr ""
-
-#: src/app/scene_fx.cpp
-msgid "{0} (not found)"
-msgstr ""
-
-#: src/app/scene_fx.cpp
 msgid "Vita Assets"
 msgstr ""
 
@@ -154,7 +149,12 @@ msgstr ""
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: none"
+"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -167,7 +167,12 @@ msgstr ""
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -537,6 +542,27 @@ msgstr ""
 
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
+msgstr ""
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr ""
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
+msgstr ""
+
+#: src/main.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
 msgstr ""
 
 #: src/platform/setup.cpp

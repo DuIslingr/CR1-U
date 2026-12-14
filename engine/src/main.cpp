@@ -997,6 +997,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (const char* env = SDL_getenv("CR_VITA")) vitaArg = env, vitaGiven = true;
     if (!vitaGiven) vitaArg = storedVitaPath();
     app->vitaPath = vitaArg == "none" ? std::string() : vitaArg; // (kept for settings.ini even if it fails to open)
+    app->vitaNone = vitaArg == "none"; // (off as an add-on: the copy in vita/ is still the game when there's no other)
     std::string vitaBeside; // (found in vita/: used, not written to settings.ini)
     if (!vitaGiven && app->vitaPath.empty()) { // (a Vita dump copied into vita/ - a phone's way -, its files encrypted: decrypted into place first)
         bool quiet = false; // (a capture's, a test's: logged, no messages)
@@ -1009,6 +1010,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         }
     }
     if (!vitaGiven && app->vitaPath.empty()) vitaBeside = found("vita", vitaThere);
+    app->vitaFound = vitaBeside;
     if (app->dataDir.empty()) {
         std::string dataArg;
         for (int i = 1; i + 1 < argc; ++i)
@@ -1030,7 +1032,9 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
                 if (SDL_strcmp(argv[i], "--android") == 0) androidArg = argv[i + 1], androidArgGiven = true;
             if (androidArgGiven) tries.push_back(androidArg);
             if (const char* env = SDL_getenv("CR_ANDROID")) tries.push_back(env);
-            tries.push_back(storedSetting("android="));
+            // (settings.ini's none turns Options' Android Assets off - the add-on -, not a copy that's the whole game:
+            // skipped here, where --android none / CR_ANDROID's still end the tries)
+            if (std::string s = storedSetting("android="); s != "none") tries.push_back(s);
             tries.push_back(found("android", androidThere));
             for (size_t k = 0; k < tries.size(); ++k) {
                 const std::string& p = tries[k];
@@ -1047,7 +1051,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         }
     } else if (!app->vitaPath.empty())
         openVita(*app, app->vitaPath);
-    else if (!vitaBeside.empty()) {
+    else if (!vitaBeside.empty() && !app->vitaNone) {
         openVita(*app, vitaBeside);
         app->vitaPath.clear(); // (openVita takes it as the setting)
     }
@@ -1063,9 +1067,15 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
             if (const char* env = SDL_getenv("CR_ANDROID")) a = env, given = true;
         if (!given) a = storedSetting("android=");
         if (!app->androidOnly) app->androidPath = a == "none" ? std::string() : a;
+        app->androidNone = a == "none"; // (written back as none - so too while an Android copy is the whole game)
         if (!app->androidPath.empty() && !app->vitaOnly && !app->androidOnly) openAndroid(*app, app->androidPath);
-        else if (!given && a.empty() && !app->vitaOnly && !app->androidOnly) // (found in android/: used, not written to settings.ini)
-            if (const std::string f = found("android", androidThere); !f.empty() && openAndroid(*app, f)) app->androidPath.clear();
+        else if (!given && (a.empty() || a == "none") && !app->vitaOnly && !app->androidOnly) { // (found in android/: not written to settings.ini)
+            app->androidFound = found("android", androidThere); // (turned off: still named, for Options to turn it on)
+            if (!app->androidFound.empty() && !app->androidNone) {
+                if (openAndroid(*app, app->androidFound)) app->androidPath.clear();
+                else app->androidFound.clear(); // (it can't be opened: None, as before)
+            }
+        }
     }
     if (const char* sd = SDL_getenv("CR_SAVE_DIR")) { // save.dat / resume.dat elsewhere (tests)
         app->saveDirOverride = sd;
@@ -1085,6 +1095,12 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
     if (const char* hm = SDL_getenv("CR_HD_MODELS")) app->modelsDir = hm;
     else app->modelsDir = cr::modelsFolder("hd");
     if (!app->modelsDir.empty() && app->modelsDir.back() != '/') app->modelsDir += '/';
+    const bool quietStart = [&] { // (a capture's, a test's, a tool's run: logged, no window)
+        for (int i = 1; i < argc; ++i)
+            for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models"})
+                if (SDL_strcmp(argv[i], f) == 0) return true;
+        return false;
+    }();
     startUiText(*app); // (the setup's dialogs in the player's language)
     if (app->dataDir.empty()) {
         const std::vector<std::string> g = cr::gameFolders();
@@ -1357,6 +1373,47 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         }
     }
     if (!app->itemTable.load(app->dataDir)) SDL_Log("no item table in sys.evt: shops unavailable");
+    // an import of Vita saves the app was stopped in (Options' Import): finished from its stage before any save is read,
+    // data.dat made from it (commitVitaImport: the item table read for that) under its lock, its marker kept until that's
+    // done - or, if it can't be finished, left as it is (its backup holds the previous saves). One left half done - some of
+    // its saves in place, the others the previous ones -, one taken back, and the converter's cut short are told the player
+    const vitaimport::Resumed resumed = vitaimport::resume(
+        app->saveDirOverride.empty() ? cr::saveDir() : app->saveDirOverride,
+        [&](const std::vector<std::string>& files, bool savedSince) { return commitVitaImport(*app, files, savedSince); });
+    std::string told;
+    switch (resumed.outcome) {
+    case vitaimport::Resumed::Finished: SDL_Log("vita import: an interrupted import finished: %s", resumed.detail.c_str()); break;
+    case vitaimport::Resumed::Partial:
+        SDL_Log("vita import: an interrupted import can't be finished now, %zu of its files in place; its marker, stage and backup "
+                "kept: %s", resumed.placed, resumed.detail.c_str());
+        told = tr("An import of Vita saves was cut short and could only be partly finished: some saves are the imported "
+                  "ones, the others are still the ones from before. The game tries to finish it at the next start.");
+        break;
+    case vitaimport::Resumed::Failed:
+        SDL_Log("vita import: an interrupted import can't be finished now, none of its files in place; its marker, stage and "
+                "backup kept: %s", resumed.detail.c_str());
+        break;
+    case vitaimport::Resumed::MarkerLeft: SDL_Log("vita import: an interrupted import finished, but %s", resumed.detail.c_str()); break;
+    case vitaimport::Resumed::Unknown: // (never replayed: how many of its files are in place isn't known - the player's to put right,
+        // or a new import from Options sets its marker aside - .vita-import-pending-<unique>.json, never looked at here again)
+        SDL_Log("vita import: an import this game doesn't finish (the converter's) was cut short; how many of its files are in "
+                "place isn't known; left as it is: %s", resumed.detail.c_str());
+        told = tr("An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the "
+                  "imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then "
+                  "delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options.");
+        break;
+    case vitaimport::Resumed::Undone:
+        SDL_Log("vita import: an interrupted import was taken back (%s): %s", resumed.restored ? "every file" : "NOT every file",
+                resumed.detail.c_str());
+        told = resumed.restored ? resumed.detail
+                                : std::string(tr("The game's save couldn't be made from the Vita saves, and the files they replaced "
+                                                 "couldn't all be put back: copies of them are in a vita-backup folder in the save folder."));
+        break;
+    case vitaimport::Resumed::None: break;
+    }
+    if (!told.empty() && !resumed.backup.empty() && resumed.outcome != vitaimport::Resumed::Undone)
+        told += "\n\n" + trf("The saves from before the import are in\n{0}", {resumed.backup});
+    if (!told.empty() && !quietStart) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chaos Rings", told.c_str(), nullptr);
     for (int i = 1; i + 1 < argc; ++i)
         if (SDL_strcmp(argv[i], "--frames") == 0) app->captureFrames = SDL_atoi(argv[i + 1]);
         else if (SDL_strcmp(argv[i], "--settle-fps") == 0) app->captureSettleFps = std::clamp(SDL_atoi(argv[i + 1]), 0, 1000);

@@ -456,22 +456,31 @@ int main() {
         const std::string mine = zipOf({{"base.apk", "NEW"}, {"manifest.json", "{\"package_name\":\"com.square_enix.chaosrings.googleplay\"}"}});
         write(a + "mine.xapk", mine);
         cr::installDroppedAndroid(g, s, true);
-        check(text(a + "base.apk") == "NEW" && !has(a + "base.apk.cr1.old") && !has(a + ".cr1.unpack"), "a bundle its metadata names as CR1's unpacked");
+        // (its APK under the package's name: another port's base.apk in a shared android/ left as it is)
+        const std::string named = a + "com.square_enix.chaosrings.googleplay.base.apk";
+        check(text(named) == "NEW" && text(a + "base.apk") == "MINE" && !has(a + "base.apk.cr1.old") && !has(a + ".cr1.unpack"),
+              "a bundle its metadata names as CR1's unpacked, its APK under the package's name");
         // (one whose metadata can't be unpacked to be read - .cr1.unpack/ can't be made, as on a full disk -: not known
         // whose it is, so not listed; tried again once it can be)
         const std::string late = zipOf({{"base.apk", "LATE"}, {"manifest.json", "{\"package_name\":\"com.square_enix.chaosrings.googleplay\"}"}});
         write(a + "late.xapk", late), write(a + ".cr1.unpack", "in the way");
         cr::installDroppedAndroid(g, s, true);
-        check(text(a + "base.apk") == "NEW" && text(a + ".cr1.unpacked").find("late.xapk") == std::string::npos,
+        check(text(named) == "NEW" && text(a + ".cr1.unpacked").find("late.xapk") == std::string::npos,
               "a bundle whose metadata can't be read: nothing unpacked, not listed");
         fs::remove(fs::u8path(a + ".cr1.unpack"), ec);
         cr::installDroppedAndroid(g, s, true);
-        check(text(a + "base.apk") == "LATE" && text(a + ".cr1.unpacked").find("late.xapk " + std::to_string(late.size()) + "\n") != std::string::npos,
+        check(text(named) == "LATE" && text(a + ".cr1.unpacked").find("late.xapk " + std::to_string(late.size()) + "\n") != std::string::npos,
               "tried again once it can be read: unpacked, listed");
         // (its package in its own name, an extension after it: CR1's)
         write(a + "com.square_enix.chaosrings.googleplay.apks", zipOf({{"base.apk", "NAMED"}}));
         cr::installDroppedAndroid(g, s, true);
-        check(text(a + "base.apk") == "NAMED", "a bundle named by its package and extension unpacked");
+        check(text(named) == "NAMED" && text(a + "base.apk") == "MINE", "a bundle named by its package and extension unpacked");
+        // (an entry whose name carries the package already - the bundle shown CR1's by its manifest -: kept as it is, not named twice)
+        write(a + "again.apks", zipOf({{"com.square_enix.chaosrings.googleplay.base.apk", "AGAIN!"},
+                                       {"manifest.json", "{\"package_name\":\"com.square_enix.chaosrings.googleplay\"}"}}));
+        cr::installDroppedAndroid(g, s, true);
+        check(text(named) == "AGAIN!" && !has(a + "com.square_enix.chaosrings.googleplay.com.square_enix.chaosrings.googleplay.base.apk"),
+              "an APK named by the package not renamed");
     }
 
     // a bundle picked in the setup (--prepare --game= alike) is checked by its APK, not by its names: one named as any
@@ -481,7 +490,8 @@ int main() {
         const std::string obb = "main.100.com.square_enix.chaosrings.googleplay.obb";
         g.package = "com.square_enix.chaosrings.googleplay", g.obbHint = obb.c_str();
         g.androidOk = [obb](const std::string& p) {
-            return SDL_GetPathInfo((p + obb).c_str(), nullptr) && (SDL_GetPathInfo((p + "base.apk").c_str(), nullptr) || SDL_GetPathInfo((p + "chaosrings.apk").c_str(), nullptr));
+            return SDL_GetPathInfo((p + obb).c_str(), nullptr) &&
+                   (SDL_GetPathInfo((p + "com.square_enix.chaosrings.googleplay.base.apk").c_str(), nullptr) || SDL_GetPathInfo((p + "chaosrings.apk").c_str(), nullptr));
         };
         const std::string pick = (root / "pick").u8string() + "/", into = (root / "picked-into").u8string() + "/";
         const std::string apk = apkOf("com.square_enix.chaosrings.googleplay");
@@ -490,16 +500,34 @@ int main() {
         cr::SetupResult out;
         std::string why;
         bool notACopy = false;
-        check(cr::importCopy(g, pick, into, out, why, notACopy, {}) && text(into + "android/base.apk") == apk && text(into + "android/" + obb) == "OBB",
+        check(cr::importCopy(g, pick, into, out, why, notACopy, {}) && text(into + "android/com.square_enix.chaosrings.googleplay.base.apk") == apk && !has(into + "android/base.apk") && text(into + "android/" + obb) == "OBB",
               "a picked bundle of a name of its own, its APK CR1's: put in");
         const std::string shared = (root / "picked-shared").u8string() + "/", foreign = (root / "pick-other").u8string() + "/";
         write(shared + "android/" + obb, "OBB"), write(shared + "android/chaosrings.apk", apk), write(shared + "android/base.apk", "CRO-OWN");
         write(foreign + "cr1demo.apks", zipOf({{"base.apk", apkOf("com.square_enix.chaosrings.googleplay.demo")}}));
         out = {};
         check(!cr::importCopy(g, foreign, shared, out, why, notACopy, {}), "a picked bundle whose APK is another game's refused");
-        check(text(shared + "android/base.apk") == "CRO-OWN" && !has(shared + "android/base.apk.cr1.old") && !has(shared + "android/.cr1.replacing") &&
+        check(text(shared + "android/base.apk") == "CRO-OWN" && !has(shared + "android/base.apk.cr1.old") && !has(shared + "android/com.square_enix.chaosrings.googleplay.base.apk") &&
+                  !has(shared + "android/.cr1.replacing") &&
                   !has(shared + "android/.cr1.unpack"),
               "another game's base.apk taken out again, the one there before put back");
+        // (a CR1 APK of the same size unpacked there before, under the name the picked one's goes to: not taken for it -
+        // the pick's own APK unpacked and checked, refused, the one there before put back)
+        const std::string cached = (root / "picked-cached").u8string() + "/", lookalike = (root / "pick-lookalike").u8string() + "/";
+        const std::string other = apkOf("com.square_enix.chaosringz.googleplay");
+        check(other.size() == apk.size(), "the look-alike APK's size");
+        write(cached + "android/" + obb, "OBB"), write(cached + "android/com.square_enix.chaosrings.googleplay.base.apk", apk);
+        write(lookalike + "cr1.apks", zipOf({{"base.apk", other}}));
+        out = {};
+        check(!cr::importCopy(g, lookalike, cached, out, why, notACopy, {}), "a picked bundle checked by an earlier unpack's APK of its size");
+        check(text(cached + "android/com.square_enix.chaosrings.googleplay.base.apk") == apk && !has(cached + "android/.cr1.replacing"),
+              "the APK there before not put back");
+        // (the same bytes unpacked before: kept, the pick put in)
+        write(lookalike + "cr1.apks", zipOf({{"base.apk", apk}}));
+        out = {};
+        check(cr::importCopy(g, lookalike, cached, out, why, notACopy, {}) &&
+                  text(cached + "android/com.square_enix.chaosrings.googleplay.base.apk") == apk,
+              "a picked bundle whose APK is unpacked there already not put in");
         g.androidOk = [](const std::string&) { return false; }, g.obbHint = "";
     }
     fs::remove_all(root, ec);

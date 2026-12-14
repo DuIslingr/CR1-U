@@ -442,8 +442,9 @@ void takeVitaFolder(App& app) {
         if ((found = probe.open(path + rel))) break;
     if (!found) { app.vitaNote = "No Vita data (CR1/resources/cr1.psarc) in that folder"; return; }
     const std::string was = app.vitaPath;
-    app.vitaPath = path;
-    if (!settingsWritten(app)) { app.vitaPath = was, app.vitaNote = "settings.ini couldn't be written - choose the folder again"; return; }
+    const bool wasNone = app.vitaNone;
+    app.vitaPath = path, app.vitaNone = false;
+    if (!settingsWritten(app)) { app.vitaPath = was, app.vitaNone = wasNone, app.vitaNote = "settings.ini couldn't be written - choose the folder again"; return; }
     app.vitaNote = path == app.vitaLoaded ? "In use" : "Used from the next start: " + path;
 }
 
@@ -540,8 +541,9 @@ void takeAndroidFolder(App& app) {
     std::string err;
     if (!findAndroid(path, probe, &err)) { app.androidNote = err; return; }
     const std::string was = app.androidPath;
-    app.androidPath = path;
-    if (!settingsWritten(app)) { app.androidPath = was, app.androidNote = "settings.ini couldn't be written - choose the folder again"; return; }
+    const bool wasNone = app.androidNone;
+    app.androidPath = path, app.androidNone = false;
+    if (!settingsWritten(app)) { app.androidPath = was, app.androidNone = wasNone, app.androidNote = "settings.ini couldn't be written - choose the folder again"; return; }
     app.androidNote = path == app.androidLoaded ? "In use" : "Used from the next start: " + path;
 }
 
@@ -1053,7 +1055,8 @@ std::string settingsText(const App& app) {
                               std::to_string(int(app.environmentEffects)) + "\nclean_text_outline=" +
                               std::to_string(int(app.cleanTextOutline)) + "\nlock_orientation=" +
                               std::to_string(int(app.lockOrientation)) + "\nlock_landscape_flipped=" +
-                              std::to_string(int(app.lockLandscapeFlipped)) + "\n" + "vita=" + app.vitaPath + "\n" + "android=" + app.androidPath + "\n" + "pad_confirm=" +
+                              std::to_string(int(app.lockLandscapeFlipped)) + "\n" + "vita=" + (app.vitaNone ? std::string("none") : app.vitaPath) + "\n" + "android=" +
+                              (app.androidNone ? std::string("none") : app.androidPath) + "\n" + "pad_confirm=" +
                               (app.padConfirmEast ? "east" : "south") + "\n" + "field_speed=" + std::to_string(app.fieldSpeed) +
                               "\nbattle_speed=" + std::to_string(app.battleSpeed) + "\n";
     std::string seen;
@@ -1063,7 +1066,7 @@ std::string settingsText(const App& app) {
     return all;
 }
 
-void saveMix(const App& app) { settingsWritten(app); }
+bool saveMix(const App& app) { return settingsWritten(app); }
 
 
 } // namespace crapp

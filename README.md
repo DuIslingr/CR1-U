@@ -127,7 +127,7 @@ option back.
 | Lock Screen Orientation | On / Off (the original's) |
 | Control Hints | On / Off - the key help and status overlay (also F3) |
 | Import Vita Saves | Choose Folder - on the title screen's Options only, see [Saves](#saves) |
-| Vita Assets / Android Assets | the add-on copy's folder (Enter picks it), or None (Left / Right) |
+| Vita Assets / Android Assets | the add-on copy in use - its folder's name: one found in `vita/` / `android/`, or one Enter picks (on Android there is no folder dialog: the game folder's `vita/` / `android/`) - or Off (Left / Right turns it on or off, from the next start) |
 | Field Speed / Battle Speed | Off, 2x, 3x, 4x, 5x - see [Gameplay options](#gameplay-options) |
 | Swap ○ and × | Off (○ confirms, as on the Vita) / On |
 | Instruction Manual | the original's manual |
@@ -354,7 +354,8 @@ downloads already have these folders, each with a `README.txt`):
   (`com.square_enix.chaosrings.googleplay.apk`, `Android/obb/com.square_enix.chaosrings.googleplay/`), or its
   `manifest.json` / `info.json` / `meta.sai_v2.json` names it. Any other (only a `base.apk` in it, under a name of its
   own) is skipped and listed, so it isn't tried again: choose it in the setup instead (its APK is checked there), or
-  unpack its APK into `android/` beside the OBB by hand.
+  unpack its APK into `android/` beside the OBB by hand. A bundle's APKs are written under the package's name
+  (`com.square_enix.chaosrings.googleplay.base.apk`), so another port's `base.apk` there is left alone.
 - Each release may sit one or two folders down (as it was unpacked or installed), and the folder names below `ios/`,
   `android/`, `vita/` and `translation/` don't matter - but for names ending in `.part`, `.old` or `.cr1`, which the
   setups keep for copies being made or set aside: such a folder is never read as a copy, and a `<name>.cr1/` is renamed

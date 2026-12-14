@@ -76,7 +76,7 @@ void foldPairSave(SaveData& d, const SaveData& s, const ItemTable* t) {
     std::memcpy(d.pos, s.pos, sizeof d.pos);
 }
 
-bool writeSave(const std::string& path, const SaveData& in) {
+std::string saveText(const SaveData& in) {
     SaveData copy;
     const bool routed = in.game.bagRoute == in.route();
     if (!routed) copy = in, changeRoute(copy.game, nullptr, in.route()); // (the items as the leader's pair sees them)
@@ -140,9 +140,12 @@ bool writeSave(const std::string& path, const SaveData& in) {
         for (const auto& e : s.game.treasure[size_t(r)]) o << ' ' << e[0] << ' ' << e[1];
     }
     o << '\n';
-    const std::string text = o.str();
+    return o.str();
+}
+
+bool writeSave(const std::string& path, const SaveData& in) {
     std::string error;
-    if (crstorage::replaceFile(path, text, &error)) return true;
+    if (crstorage::replaceFile(path, saveText(in), &error)) return true;
     SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "save failed: %s: %s", path.c_str(), error.c_str()); // (why, in the log)
     return false;
 }

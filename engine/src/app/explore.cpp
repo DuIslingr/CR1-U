@@ -2197,6 +2197,87 @@ int controlHintsSelfTest(App& app) {
     return problems;
 }
 
+// Options' Vita Assets / Android Assets (CR1-U #10): a copy found in the game folder's vita/ / android/ named by its
+// folder, not "None (next start)"; Left / Right turns the add-on off and on again - settings.ini's vita=none /
+// android=none, read back by the next start -, a found copy too (an isolated settings file, as controlHintsSelfTest's)
+int addOnRowsSelfTest(App& app) {
+    const bool keepPersist = app.persist, keepVitaOnly = app.vitaOnly, keepAndroidOnly = app.androidOnly;
+    const bool keepVitaNone = app.vitaNone, keepAndroidNone = app.androidNone;
+    const std::string keepVita[] = {app.vitaPath, app.vitaLoaded, app.vitaNote, app.vitaFound};
+    const std::string keepAndroid[] = {app.androidPath, app.androidLoaded, app.androidNote, app.androidFound};
+    const char* oldEnv = SDL_getenv("CR_SAVE_DIR");
+    const bool hadEnv = oldEnv != nullptr;
+    const std::string keepEnv = oldEnv ? oldEnv : "";
+    const auto testDir = std::filesystem::temp_directory_path() / ("cr-addon-rows-test-" + std::to_string(SDL_GetTicksNS()));
+    if (!std::filesystem::create_directory(testDir)) return 1;
+    if (!SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", testDir.u8string().c_str(), true)) {
+        std::filesystem::remove(testDir);
+        return 1;
+    }
+    app.persist = true;
+    app.vitaOnly = app.androidOnly = false;
+    // (this run "opened" the Vita copy found in vita/ - not open here: "(not found)" -; the Android copy in android/ found
+    // while android=none, so not opened)
+    app.vitaPath.clear(), app.vitaNote.clear(), app.vitaNone = false;
+    app.vitaFound = app.vitaLoaded = "/game/vita/PCSG00497/";
+    app.androidPath.clear(), app.androidNote.clear(), app.androidLoaded.clear(), app.androidNone = true;
+    app.androidFound = "/game/android/";
+    const auto row = [&](const char* label) {
+        for (const OptRow& r : optionRows(app, 0))
+            if (r.label == tr(label)) return r;
+        return OptRow();
+    };
+    int problems = 0;
+    const auto check = [&](bool ok, const char* what) {
+        if (!ok) std::printf("  add-on rows: %s NOT as it should be\n", what), ++problems;
+    };
+    // (the copy as this run has it: "(not found)" unless a Vita copy is open here - a self-test run with one -: the row
+    // says what's in use, not the archive closed for the test)
+    const std::string vitaInUse = app.vita.isOpen() ? std::string("PCSG00497") : trf("{0} (not found)", {"PCSG00497"});
+    OptRow v = row("Vita Assets"), a = row("Android Assets");
+    check(v.act && v.enabled && v.valueText == vitaInUse, "the found Vita copy named");
+    check(a.act && a.enabled && a.valueText == tr("Off"), "the Android add-on turned off");
+    if (v.act && a.act) {
+        v.act(1); // Off
+        check(app.vitaNone && storedSetting("vita=") == "none" && row("Vita Assets").valueText == trf("{0} (next start)", {tr("Off")}),
+              "Right: the Vita add-on off (vita=none)");
+        row("Vita Assets").act(-1); // On again
+        check(!app.vitaNone && storedSetting("vita=").empty() && row("Vita Assets").valueText == vitaInUse,
+              "Left: the Vita add-on on again");
+        a.act(-1); // On: the copy found, from the next start
+        check(!app.androidNone && storedSetting("android=").empty() && row("Android Assets").valueText == trf("{0} (next start)", {"android"}),
+              "Left: the Android add-on on (the copy found, next start)");
+        row("Android Assets").act(1);
+        check(app.androidNone && storedSetting("android=") == "none", "Right: the Android add-on off again");
+        // (settings.ini can't be written - a folder in its place -: neither turned, the player told, nothing "next start")
+        SDL_RemovePath(settingsPath().c_str());
+        SDL_CreateDirectory(settingsPath().c_str());
+        row("Vita Assets").act(1);
+        check(!app.vitaNone && !app.vitaNote.empty() && row("Vita Assets").valueText == vitaInUse,
+              "settings.ini not written: the Vita add-on left on, told");
+        row("Android Assets").act(-1);
+        check(app.androidNone && !app.androidNote.empty() && row("Android Assets").valueText == tr("Off"),
+              "settings.ini not written: the Android add-on left off, told");
+        SDL_RemovePath(settingsPath().c_str());
+        app.vitaNote.clear(), app.androidNote.clear();
+    }
+    app.androidOnly = true; // (a copy that is the whole game: its row not changeable, android=none kept)
+    a = row("Android Assets");
+    check(!a.enabled && a.valueText == tr("The game's data"), "the whole game's row");
+    if (a.act) a.act(1);
+    check(app.androidNone, "the whole game's row: Left / Right does nothing");
+    SDL_RemovePath(settingsPath().c_str());
+    std::filesystem::remove(testDir);
+    if (hadEnv) SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", keepEnv.c_str(), true);
+    else SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR");
+    app.persist = keepPersist, app.vitaOnly = keepVitaOnly, app.androidOnly = keepAndroidOnly;
+    app.vitaNone = keepVitaNone, app.androidNone = keepAndroidNone;
+    app.vitaPath = keepVita[0], app.vitaLoaded = keepVita[1], app.vitaNote = keepVita[2], app.vitaFound = keepVita[3];
+    app.androidPath = keepAndroid[0], app.androidLoaded = keepAndroid[1], app.androidNote = keepAndroid[2], app.androidFound = keepAndroid[3];
+    std::printf("add-on rows: a found copy named, Left / Right on and off (settings.ini's none); %d problems\n", problems);
+    return problems;
+}
+
 // The field's rendering as CR1 2.2.0 draws it (Omega's 8e8c370 ported): npc_shodow's shadows, the
 // stage record's alpha model, the loaders' colours, the effects' depth writes, the fades, the front
 // fade's place, the planes and (2.2.0's data) the Options' Language row
@@ -4176,6 +4257,158 @@ int timingSelfTest(App& app) {
     return problems;
 }
 
+// A Vita import's last step, data.dat made from its saves (commitVitaImport), inside the import: under its lock, its
+// marker kept until that's done - so a start finishes an import stopped before it (vitaimport::resume), once: not again
+// when it was done but the marker not yet gone, nor over a save made since (that save kept, the import taken back) -; one
+// that can't be made: the import's files taken back (the backup's copies put back, those it added removed, one whose copy
+// can't be read left as it is), the player told. Partly finished (its marker there), the per-pair files aren't made into
+// data.dat; the converter's marker is never replayed, told; Options' Import over a marker there sets it aside
+// (.vita-import-pending-<unique>.json: never replayed nor told again) and goes through (a folder of its own in the profile)
+int resumedImportSelfTest(App& app) {
+    namespace fs = std::filesystem;
+    const std::string keep = app.saveDirOverride;
+    app.saveDirOverride = userDir() + "resumed-import-test-" + std::to_string(SDL_GetTicksNS()) + "/";
+    SDL_CreateDirectory(app.saveDirOverride.c_str());
+    const fs::path dir = fs::u8path(app.saveDirOverride), stage = dir / ".vita-import-test", backup = dir / "vita-backup-test";
+    int problems = 0;
+    const auto check = [&](bool ok, const char* what) {
+        if (!ok) std::printf("  resumed import: %s NOT as it should be\n", what), ++problems;
+    };
+    const auto text = [&](const char* name) {
+        size_t n = 0;
+        void* b = SDL_LoadFile(savePath(app, name).c_str(), &n);
+        std::string t = b ? std::string(static_cast<const char*>(b), n) : std::string();
+        SDL_free(b);
+        return t;
+    };
+    const auto put = [&](const fs::path& p, const std::string& t) { SDL_SaveFile(p.u8string().c_str(), t.data(), t.size()); };
+    const auto there = [&](const char* name) { return SDL_GetPathInfo(savePath(app, name).c_str(), nullptr); };
+    const auto keptCopies = [&] { // (data-before-import-<time>.dat: foldVitaImport's copy of the data.dat it replaced)
+        int n = 0;
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator(dir, ec))
+            n += e.path().filename().u8string().rfind("data-before-import-", 0) == 0;
+        return n;
+    };
+    // (the marker of an import stopped with `files` in place - those in `staged` still in its stage -, `replaced` put over
+    // saves the backup holds, data.dat as `before` (std::nullopt: none) when it began)
+    const auto stopped = [&](const std::map<std::string, std::string>& files, const std::set<std::string>& replaced,
+                             const std::optional<std::string>& before, const std::set<std::string>& staged = {}) {
+        std::error_code ec;
+        fs::create_directories(stage, ec);
+        for (const auto& [name, data] : files) put((staged.count(name) ? stage : dir) / fs::u8path(name), data);
+        put(dir / vitaimport::kPending, vitaimport::pendingRecord(stage.filename().u8string(), replaced.empty() ? "" : backup.filename().u8string(),
+                                                                  files, replaced, {{"data.dat", before}}));
+    };
+    const auto commit = [&](const std::vector<std::string>& files, bool savedSince) { return commitVitaImport(app, files, savedSince); };
+    const auto pending = [&] { return SDL_GetPathInfo((dir / vitaimport::kPending).u8string().c_str(), nullptr); };
+    cr::SaveData save = captureSave(app);
+    save.area = 7, save.map = 97; // (a place a save can hold: the Ark's - the test's state may be in none)
+    check(cr::writeSave(savePath(app, "save1.dat"), save), "the import's save1.dat written");
+    const std::string imported = text("save1.dat");
+    save.map = 98;
+    check(cr::writeSave(savePath(app, "data.dat"), save), "the earlier data.dat written");
+    const std::string earlier = text("data.dat");
+    // stopped after its files were put in place, before data.dat was made: the next start makes it
+    stopped({{"save1.dat", imported}}, {}, earlier);
+    vitaimport::Resumed r = vitaimport::resume(app.saveDirOverride, commit);
+    const std::string folded = text("data.dat");
+    check(r.outcome == vitaimport::Resumed::Finished && folded != earlier && !folded.empty() && keptCopies() == 1 && !pending(),
+          "an import stopped before data.dat was made: made at the next start, the marker gone after");
+    // stopped after data.dat was made, before its marker went: not made again (no second copy), the marker gone
+    stopped({{"save1.dat", imported}}, {}, earlier);
+    r = vitaimport::resume(app.saveDirOverride, commit);
+    check(r.outcome == vitaimport::Resumed::Finished && text("data.dat") == folded && keptCopies() == 1 && !pending(),
+          "an import whose data.dat was made already: made again");
+    // the game saved since it began (a start that couldn't finish it, then play): that save kept, the import taken back
+    SDL_CreateDirectory(backup.u8string().c_str());
+    put(backup / "save1.dat", "OLD1");
+    save.map = 99;
+    check(cr::writeSave(savePath(app, "data.dat"), save), "the save made since written");
+    const std::string played = text("data.dat");
+    stopped({{"save1.dat", imported}}, {"save1.dat"}, earlier);
+    r = vitaimport::resume(app.saveDirOverride, commit);
+    check(r.outcome == vitaimport::Resumed::Undone && r.restored && !r.detail.empty() && text("data.dat") == played &&
+              text("save1.dat") == "OLD1" && !pending(),
+          "a save made since the import began replaced by it, or the import not taken back");
+    // data.dat can't be made from its files: save2.dat the backup's put back, save3.dat - none before - removed
+    put(backup / "save2.dat", "OLD2");
+    stopped({{"save2.dat", "NEW2"}, {"save3.dat", "NEW3"}}, {"save2.dat"}, played);
+    r = vitaimport::resume(app.saveDirOverride, commit);
+    check(r.outcome == vitaimport::Resumed::Undone && r.restored && text("save2.dat") == "OLD2" && !there("save3.dat") &&
+              text("data.dat") == played && !pending(),
+          "an import data.dat can't be made from taken back, the player told");
+    // a replaced file whose backup copy can't be read (gone): left as it is - never removed -, told
+    stopped({{"save2.dat", "NEW2"}, {"save4.dat", "NEW4"}}, {"save2.dat", "save4.dat"}, played);
+    SDL_RemovePath((backup / "save2.dat").u8string().c_str());
+    SDL_CreateDirectory((backup / "save2.dat").u8string().c_str()); // (a folder in its place: a copy that can't be read)
+    r = vitaimport::resume(app.saveDirOverride, commit);
+    check(r.outcome == vitaimport::Resumed::Undone && !r.restored && text("save2.dat") == "NEW2" && text("save4.dat") == "NEW4",
+          "a slot whose backup can't be read removed, or the take-back called whole");
+    SDL_RemovePath((backup / "save2.dat").u8string().c_str());
+    for (const char* name : {"save2.dat", "save4.dat", "data.dat", "save1.dat"}) SDL_RemovePath(savePath(app, name).c_str());
+    // partly finished, no data.dat: the per-pair files aren't made into one (half of the import) - the next start that
+    // finishes it makes data.dat from all of them
+    save.map = 97;
+    stopped({{"save1.dat", imported}, {"save2.dat", imported}}, {}, std::nullopt, {"save2.dat"});
+    cr::SaveData d;
+    check(readData(app, d) && !there("data.dat"), "data.dat made from a half-finished import's files");
+    r = vitaimport::resume(app.saveDirOverride, commit);
+    check(r.outcome == vitaimport::Resumed::Finished && there("data.dat") && text("save2.dat") == imported && !pending(),
+          "a half-finished import not made into data.dat once finished");
+    // the converter's marker (no stage): never replayed, its backup named
+    const std::string converter = "{\"backup\": \"/elsewhere/vita-backup-1\", \"outputs\": [\"save1.dat\"]}\n";
+    put(dir / vitaimport::kPending, converter);
+    r = vitaimport::resume(app.saveDirOverride, commit);
+    check(r.outcome == vitaimport::Resumed::Unknown && r.backup == "/elsewhere/vita-backup-1" && pending(),
+          "the converter's marker acted on, or its backup not named");
+    const auto setAside = [&] { // (the markers an import set aside: each one's bytes)
+        std::vector<std::string> kept;
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator(dir, ec))
+            if (e.path().filename().u8string().rfind(vitaimport::kPendingAside, 0) == 0) {
+                size_t n = 0;
+                void* b = SDL_LoadFile(e.path().u8string().c_str(), &n);
+                kept.push_back(b ? std::string(static_cast<const char*>(b), n) : std::string());
+                SDL_free(b);
+            }
+        return kept;
+    };
+    // Options' Import over it: that marker set aside (its record kept - a phone's player can't delete it), data.dat made
+    // inside the import (its marker gone after); the next start neither replays nor tells the one set aside
+    vitaimport::Plan plan;
+    const std::string before = text("data.dat");
+    save.map = 96;
+    const std::string other = cr::saveText(save); // (another Vita save: data.dat made from it isn't the one before)
+    plan.slots = 1, plan.files = {{"save1.dat", other}, {"resume.dat", other}};
+    try {
+        vitaimport::install(plan, app.saveDirOverride, {}, nullptr, commit, {"data.dat"});
+    } catch (const std::exception& e) {
+        check(false, e.what());
+    }
+    check(text("data.dat") != before && !pending(), "Options' Import: data.dat made inside it");
+    check(setAside() == std::vector<std::string>{converter}, "an import over the converter's marker: that marker not kept beside it");
+    r = vitaimport::resume(app.saveDirOverride, commit);
+    check(r.outcome == vitaimport::Resumed::None && setAside().size() == 1 && !pending(),
+          "a marker set aside replayed or told at the next start");
+    const std::string made = text("data.dat");
+    plan.files = {{"save1.dat", "BAD1"}, {"save3.dat", "BAD3"}};
+    bool refused = false;
+    try {
+        vitaimport::install(plan, app.saveDirOverride, {}, nullptr, commit, {"data.dat"});
+    } catch (const std::exception&) {
+        refused = true;
+    }
+    check(refused && text("save1.dat") == other && !there("save3.dat") && text("data.dat") == made && !pending(),
+          "Options' Import data.dat can't be made from: not taken back");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    app.saveDirOverride = keep;
+    std::printf("resumed import: data.dat made inside the import, once; taken back when it can't be or was saved since; %d problems\n",
+                problems);
+    return problems;
+}
+
 int runSelfTest(App& app) {
     app.persist = false;
     app.trophy.live = false; // (none unlocked by the other checks - trophiesSelfTest turns them on for its own)
@@ -4299,7 +4532,8 @@ int runSelfTest(App& app) {
     }
     if (SDL_getenv("CR_SELFTEST_LIFECYCLE")) return fieldLifecycleSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_MOBILE")) return scrListSelfTest() + mobileInputSelfTest(app) + mobileTransitionSelfTest(app) ? 1 : 0;
-    if (SDL_getenv("CR_SELFTEST_CONTROLS")) return controlHintsSelfTest(app) ? 1 : 0;
+    if (SDL_getenv("CR_SELFTEST_CONTROLS")) return controlHintsSelfTest(app) + addOnRowsSelfTest(app) ? 1 : 0;
+    if (SDL_getenv("CR_SELFTEST_RESUMED_IMPORT")) return resumedImportSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_TROPHIES")) return trophiesSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_FIELD")) return fieldPresentationSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_FIELD_RENDER")) return fieldRenderSelfTest(app) ? 1 : 0;
@@ -4314,7 +4548,7 @@ int runSelfTest(App& app) {
         setMode(app, Mode::Maps);
         return battleSelfTest(app, frames, glErrors) ? 1 : 0;
     }
-    int glErrors = controlHintsSelfTest(app) + trophiesSelfTest(app) + fieldPresentationSelfTest(app) + fieldRenderSelfTest(app) +
+    int glErrors = controlHintsSelfTest(app) + addOnRowsSelfTest(app) + resumedImportSelfTest(app) + trophiesSelfTest(app) + fieldPresentationSelfTest(app) + fieldRenderSelfTest(app) +
                    scrListSelfTest(), frames = 0, failedModels = 0;
     setMode(app, Mode::Models);
     for (size_t i = 0; i < app.models.size(); ++i) {

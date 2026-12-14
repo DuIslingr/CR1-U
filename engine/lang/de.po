@@ -28,9 +28,21 @@ msgstr "Leistung"
 msgid "Ultra Perf."
 msgstr "Ultra-Leistung"
 
-#: src/app/app.hpp src/app/scene_fx.cpp
+#: src/app/app.hpp src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Off"
 msgstr "Aus"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (not found)"
+msgstr "{0} (nicht gefunden)"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (next start)"
+msgstr "{0} (nach Neustart)"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "Die Spieldaten"
 
 #: src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Quit Game"
@@ -47,6 +59,12 @@ msgstr "{0} (Fan-Übersetzung)"
 #: src/app/field_puzzle.cpp
 msgid "{0} (patched over English)"
 msgstr "{0} (über Englisch gepatcht)"
+
+#: src/app/menus.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+"Die Vita-Spielstände wurden kopiert, aber der Spielstand des Spiels konnte nicht daraus erstellt werden. Dein bisheriger Spielstand wird weiter verwendet; versuche den Import erneut."
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -79,18 +97,6 @@ msgstr "Grafik"
 #: src/app/scene_fx.cpp
 msgid "Cheats"
 msgstr "Cheats"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
-msgstr ""
-"Die Vita-Spielstände wurden kopiert, aber der Spielstand des Spiels konnte nicht daraus erstellt werden. Dein bisheriger Spielstand wird weiter verwendet; versuche den Import erneut."
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr ""
-"Aus den Vita-Spielständen konnte kein Spielstand erstellt werden, und die ersetzten Dateien konnten nicht alle zurückgelegt werden: Kopien davon liegen im Ordner vita-backup im Speicherordner."
 
 #: src/app/scene_fx.cpp
 msgid "Text Language"
@@ -139,18 +145,6 @@ msgid "None"
 msgstr "Keine"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "Die Spieldaten"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (next start)"
-msgstr "{0} (nach Neustart)"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (not found)"
-msgstr "{0} (nicht gefunden)"
-
-#: src/app/scene_fx.cpp
 msgid "Vita Assets"
 msgstr "Vita-Daten"
 
@@ -160,9 +154,15 @@ msgstr "Läuft allein mit der Vita-Kopie: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: none"
+"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: on or off"
 msgstr ""
-"Enter: Ordner PCSG00497 der Vita-Kopie – Texturen, Stimmen, Musik und Skripte; Links / Rechts: keine"
+"Enter: Ordner PCSG00497 der Vita-Kopie – Texturen, Stimmen, Musik und Skripte; Links / Rechts: an oder aus"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr ""
+"Die Vita-Kopie in vita/ des Spielordners – Texturen, Stimmen, Musik und Skripte; Links / Rechts: an oder aus"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -174,9 +174,15 @@ msgstr "Läuft allein mit der Android-Version: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
 msgstr ""
-"Enter: Ordner mit main.*.obb und APK der Android-Kopie – Texturen und Grafiken, die nur sie hat; Links / Rechts: keine"
+"Enter: Ordner mit main.*.obb und APK der Android-Kopie – Texturen und Grafiken, die nur sie hat; Links / Rechts: an oder aus"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr ""
+"Die Android-Kopie in android/ des Spielordners – Texturen und Grafiken, die nur sie hat; Links / Rechts: an oder aus"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"
@@ -565,6 +571,32 @@ msgstr "diese GPU kann FSR 3.1 nicht ausführen"
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
 msgstr "MetalFX stammt von Apple: nur unter macOS"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr ""
+"Ein Import von Vita-Spielständen wurde unterbrochen und konnte nur teilweise abgeschlossen werden: Einige Spielstände sind die importierten, die anderen noch die bisherigen. Das Spiel versucht beim nächsten Start, ihn abzuschließen."
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
+msgstr ""
+"Ein Import von Vita-Spielständen durch den Konverter (tools/import_vita_save.py) wurde unterbrochen: Einige Spielstände sind womöglich die importierten, andere die bisherigen. Lege die Spielstände aus seinem Sicherungsordner zurück, falls er einen angelegt hat, und lösche dann .vita-import-pending.json aus dem Speicherordner – oder importiere die Vita-Spielstände erneut über die Optionen."
+
+#: src/main.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"Aus den Vita-Spielständen konnte kein Spielstand erstellt werden, und die ersetzten Dateien konnten nicht alle zurückgelegt werden: Kopien davon liegen im Ordner vita-backup im Speicherordner."
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
+msgstr ""
+"Die Spielstände von vor dem Import liegen in\n"
+"{0}"
 
 #: src/platform/setup.cpp
 msgid "Any file"

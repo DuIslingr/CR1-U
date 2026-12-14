@@ -28,9 +28,21 @@ msgstr "성능"
 msgid "Ultra Perf."
 msgstr "울트라 성능"
 
-#: src/app/app.hpp src/app/scene_fx.cpp
+#: src/app/app.hpp src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Off"
 msgstr "끄기"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (not found)"
+msgstr "{0} (찾을 수 없음)"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (next start)"
+msgstr "{0} (다음 실행 시)"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "게임 데이터"
 
 #: src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Quit Game"
@@ -47,6 +59,12 @@ msgstr "{0} (팬 번역)"
 #: src/app/field_puzzle.cpp
 msgid "{0} (patched over English)"
 msgstr "{0} (영어 위에 패치)"
+
+#: src/app/menus.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+"Vita 세이브 파일은 복사되었지만 게임 세이브를 만들 수 없었습니다. 이전 세이브가 계속 사용됩니다. 가져오기를 다시 시도하세요."
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -79,18 +97,6 @@ msgstr "그래픽"
 #: src/app/scene_fx.cpp
 msgid "Cheats"
 msgstr "치트"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
-msgstr ""
-"Vita 세이브 파일은 복사되었지만 게임 세이브를 만들 수 없었습니다. 이전 세이브가 계속 사용됩니다. 가져오기를 다시 시도하세요."
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr ""
-"Vita 세이브로 게임 세이브를 만들 수 없었고, 교체된 파일을 모두 되돌리지 못했습니다. 그 사본은 세이브 폴더의 vita-backup 폴더에 있습니다."
 
 #: src/app/scene_fx.cpp
 msgid "Text Language"
@@ -136,18 +142,6 @@ msgid "None"
 msgstr "없음"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "게임 데이터"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (next start)"
-msgstr "{0} (다음 실행 시)"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (not found)"
-msgstr "{0} (찾을 수 없음)"
-
-#: src/app/scene_fx.cpp
 msgid "Vita Assets"
 msgstr "Vita 에셋"
 
@@ -157,8 +151,13 @@ msgstr "Vita판만으로 실행 중: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: none"
-msgstr "결정: Vita판의 PCSG00497 폴더(텍스처, 음성, 음악, 스크립트). 좌/우: 없음"
+"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "결정: Vita판의 PCSG00497 폴더(텍스처, 음성, 음악, 스크립트). 좌/우: 켜기/끄기"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "게임 폴더의 vita/에 있는 Vita판(텍스처, 음성, 음악, 스크립트). 좌/우: 켜기/끄기"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -170,8 +169,13 @@ msgstr "Android판만으로 실행 중: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
-msgstr "결정: Android판의 main.*.obb와 APK가 있는 폴더(텍스처와 전용 그림). 좌/우: 없음"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
+msgstr "결정: Android판의 main.*.obb와 APK가 있는 폴더(텍스처와 전용 그림). 좌/우: 켜기/끄기"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr "게임 폴더의 android/에 있는 Android판(텍스처와 전용 그림). 좌/우: 켜기/끄기"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"
@@ -543,6 +547,32 @@ msgstr "이 GPU에서는 FSR 3.1을 실행할 수 없습니다"
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
 msgstr "MetalFX는 Apple 기술이라 macOS 전용입니다"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr ""
+"Vita 세이브 가져오기가 중단되어 일부만 완료되었습니다. 일부 세이브는 가져온 것이고, 나머지는 이전 세이브 그대로입니다. 다음 실행 시 완료를 다시 시도합니다."
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
+msgstr ""
+"변환 도구(tools/import_vita_save.py)로 진행하던 Vita 세이브 가져오기가 중단되었습니다. 일부 세이브는 가져온 것이고 나머지는 이전 것일 수 있습니다. 백업 폴더가 만들어졌다면 그 안의 세이브를 되돌려 놓은 뒤, 세이브 폴더에서 .vita-import-pending.json 을 삭제하거나, 옵션에서 Vita 세이브를 다시 가져오세요."
+
+#: src/main.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"Vita 세이브로 게임 세이브를 만들 수 없었고, 교체된 파일을 모두 되돌리지 못했습니다. 그 사본은 세이브 폴더의 vita-backup 폴더에 있습니다."
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
+msgstr ""
+"가져오기 전의 세이브 위치:\n"
+"{0}"
 
 #: src/platform/setup.cpp
 msgid "Any file"

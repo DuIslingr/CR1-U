@@ -28,9 +28,21 @@ msgstr "Performance"
 msgid "Ultra Perf."
 msgstr "Ultra perf."
 
-#: src/app/app.hpp src/app/scene_fx.cpp
+#: src/app/app.hpp src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Off"
 msgstr "Désactivé"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (not found)"
+msgstr "{0} (introuvable)"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (next start)"
+msgstr "{0} (au redémarrage)"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "Données du jeu"
 
 #: src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Quit Game"
@@ -47,6 +59,12 @@ msgstr "{0} (traduction amateur)"
 #: src/app/field_puzzle.cpp
 msgid "{0} (patched over English)"
 msgstr "{0} (à la place de l'anglais)"
+
+#: src/app/menus.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+"Les sauvegardes Vita ont été copiées, mais la sauvegarde du jeu n'a pas pu être créée à partir d'elles. Votre sauvegarde précédente reste celle utilisée ; réessayez l'importation."
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -79,18 +97,6 @@ msgstr "Graphismes"
 #: src/app/scene_fx.cpp
 msgid "Cheats"
 msgstr "Triches"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
-msgstr ""
-"Les sauvegardes Vita ont été copiées, mais la sauvegarde du jeu n'a pas pu être créée à partir d'elles. Votre sauvegarde précédente reste celle utilisée ; réessayez l'importation."
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr ""
-"La sauvegarde du jeu n'a pas pu être créée à partir des sauvegardes Vita, et les fichiers remplacés n'ont pas tous pu être remis en place : leurs copies se trouvent dans le dossier vita-backup du dossier de sauvegarde."
 
 #: src/app/scene_fx.cpp
 msgid "Text Language"
@@ -139,18 +145,6 @@ msgid "None"
 msgstr "Aucune"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "Données du jeu"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (next start)"
-msgstr "{0} (au redémarrage)"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (not found)"
-msgstr "{0} (introuvable)"
-
-#: src/app/scene_fx.cpp
 msgid "Vita Assets"
 msgstr "Ressources Vita"
 
@@ -160,9 +154,15 @@ msgstr "Jeu lancé depuis la seule copie Vita : {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: none"
+"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: on or off"
 msgstr ""
-"Entrée : dossier PCSG00497 de la copie Vita (textures, voix, musique, scripts) ; Gauche / Droite : aucune"
+"Entrée : dossier PCSG00497 de la copie Vita (textures, voix, musique, scripts) ; Gauche / Droite : activer ou désactiver"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr ""
+"La copie Vita dans vita/ du dossier du jeu (textures, voix, musique, scripts) ; Gauche / Droite : activer ou désactiver"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -174,9 +174,15 @@ msgstr "Jeu lancé depuis la seule version Android : {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
 msgstr ""
-"Entrée : dossier avec main.*.obb et l'APK de la copie Android (textures, images propres) ; Gauche / Droite : aucune"
+"Entrée : dossier avec main.*.obb et l'APK de la copie Android (textures, images propres) ; Gauche / Droite : activer ou désactiver"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr ""
+"La copie Android dans android/ du dossier du jeu (textures, images propres) ; Gauche / Droite : activer ou désactiver"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"
@@ -562,6 +568,32 @@ msgstr "ce GPU ne peut pas exécuter FSR 3.1"
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
 msgstr "MetalFX est d'Apple : macOS uniquement"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr ""
+"Une importation de sauvegardes Vita a été interrompue et n'a pu être terminée qu'en partie : certaines sauvegardes sont celles importées, les autres sont toujours les anciennes. Le jeu tentera de la terminer au prochain démarrage."
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
+msgstr ""
+"Une importation de sauvegardes Vita par le convertisseur (tools/import_vita_save.py) a été interrompue : certaines sauvegardes sont peut-être les importées, d'autres celles d'avant. Remettez les sauvegardes de son dossier de sauvegarde s'il en a créé un, puis supprimez .vita-import-pending.json du dossier de sauvegarde, ou importez de nouveau les sauvegardes Vita depuis les Options."
+
+#: src/main.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"La sauvegarde du jeu n'a pas pu être créée à partir des sauvegardes Vita, et les fichiers remplacés n'ont pas tous pu être remis en place : leurs copies se trouvent dans le dossier vita-backup du dossier de sauvegarde."
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
+msgstr ""
+"Les sauvegardes d'avant l'importation se trouvent dans\n"
+"{0}"
 
 #: src/platform/setup.cpp
 msgid "Any file"

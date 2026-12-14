@@ -28,9 +28,21 @@ msgstr "性能"
 msgid "Ultra Perf."
 msgstr "极致性能"
 
-#: src/app/app.hpp src/app/scene_fx.cpp
+#: src/app/app.hpp src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Off"
 msgstr "关闭"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (not found)"
+msgstr "{0}（未找到）"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "{0} (next start)"
+msgstr "{0}（下次启动）"
+
+#: src/app/explore.cpp src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "游戏数据"
 
 #: src/app/explore.cpp src/app/scene_fx.cpp
 msgid "Quit Game"
@@ -47,6 +59,11 @@ msgstr "{0}（民间翻译）"
 #: src/app/field_puzzle.cpp
 msgid "{0} (patched over English)"
 msgstr "{0}（覆盖英文）"
+
+#: src/app/menus.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr "Vita 存档已复制，但无法用它们生成游戏存档。仍在使用你之前的存档；请重新导入。"
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -79,16 +96,6 @@ msgstr "图形"
 #: src/app/scene_fx.cpp
 msgid "Cheats"
 msgstr "作弊"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
-msgstr "Vita 存档已复制，但无法用它们生成游戏存档。仍在使用你之前的存档；请重新导入。"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr "无法用 Vita 存档生成游戏存档，且被替换的文件未能全部恢复：它们的副本位于存档文件夹中的 vita-backup 文件夹。"
 
 #: src/app/scene_fx.cpp
 msgid "Text Language"
@@ -134,18 +141,6 @@ msgid "None"
 msgstr "无"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "游戏数据"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (next start)"
-msgstr "{0}（下次启动）"
-
-#: src/app/scene_fx.cpp
-msgid "{0} (not found)"
-msgstr "{0}（未找到）"
-
-#: src/app/scene_fx.cpp
 msgid "Vita Assets"
 msgstr "Vita素材"
 
@@ -155,8 +150,13 @@ msgstr "仅使用Vita版运行：{0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: none"
-msgstr "确定：选择Vita版的PCSG00497文件夹（使用其纹理、语音、音乐和脚本）；左/右：无"
+"Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "确定：选择Vita版的PCSG00497文件夹（使用其纹理、语音、音乐和脚本）；左/右：开启或关闭"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "游戏文件夹vita/中的Vita版（使用其纹理、语音、音乐和脚本）；左/右：开启或关闭"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -168,8 +168,13 @@ msgstr "仅使用Android版运行：{0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
-msgstr "确定：选择含Android版main.*.obb和APK的文件夹（使用其纹理和独有美术）；左/右：无"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
+msgstr "确定：选择含Android版main.*.obb和APK的文件夹（使用其纹理和独有美术）；左/右：开启或关闭"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr "游戏文件夹android/中的Android版（使用其纹理和独有美术）；左/右：开启或关闭"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"
@@ -540,6 +545,30 @@ msgstr "此GPU无法运行FSR 3.1"
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
 msgstr "MetalFX是Apple的技术，仅限macOS"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr "Vita存档的导入被中断，只完成了一部分：部分存档已是导入的存档，其余仍是原有存档。游戏将在下次启动时尝试完成导入。"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
+msgstr ""
+"转换工具（tools/import_vita_save.py）导入 Vita 存档时被中断：部分存档可能是导入的，其余仍是之前的。如果它创建了备份文件夹，请从中放回存档，然后从存档文件夹中删除 .vita-import-pending.json；或者在选项中重新导入 Vita 存档。"
+
+#: src/main.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr "无法用 Vita 存档生成游戏存档，且被替换的文件未能全部恢复：它们的副本位于存档文件夹中的 vita-backup 文件夹。"
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
+msgstr ""
+"导入前的存档位于：\n"
+"{0}"
 
 #: src/platform/setup.cpp
 msgid "Any file"

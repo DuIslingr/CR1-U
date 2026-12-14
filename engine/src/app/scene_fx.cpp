@@ -807,42 +807,13 @@ std::string sysLabel(const App& app, int id, const char* fallback) {
 
 void saveImportAnswer(App& app, bool yes) {
     const bool finished = app.saveImport.state == vitaimport::Session::Result && app.saveImport.succeeded;
-    const bool installing = app.saveImport.state == vitaimport::Session::Confirm && yes;
-    // (the files the import is to replace, as they are now - or that there is none -: put back should data.dat not be
-    // made from it, so a failed import leaves the earlier save and its resume point in use, not the import's resume.dat
-    // offered at Start over the earlier save. One there that can't be read isn't put back - the import's own copy of it
-    // in vita-backup-<n>/, its install couldn't copy it either)
-    struct Before { std::string path, text; bool had; };
-    std::vector<Before> before;
-    bool unread = false;
-    if (installing)
-        for (const auto& f : app.saveImport.plan.files) {
-            const std::string path = savePath(app, f.first.c_str());
-            size_t n = 0;
-            if (void* b = SDL_LoadFile(path.c_str(), &n)) before.push_back({path, std::string(static_cast<const char*>(b), n), true}), SDL_free(b);
-            else if (!SDL_GetPathInfo(path.c_str(), nullptr)) before.push_back({path, std::string(), false});
-            else unread = true;
-        }
+    // (the per-pair files are in place, but the save the game loads is data.dat: made anew from them inside the import -
+    // under its lock, its marker still there, so a start finishes it if the game stops first -; one that can't be made
+    // has the import taken back - the files it replaced put back from its backup -, so the earlier save and its resume
+    // point stay in use, said so, and the title not restarted as if it were)
+    app.saveImport.commit = [&app](const std::vector<std::string>& files, bool savedSince) { return commitVitaImport(app, files, savedSince); };
+    app.saveImport.watch = {"data.dat"};
     app.saveImport.answer(yes, app.saveDirOverride.empty() ? cr::saveDir() : app.saveDirOverride);
-    if (installing && app.saveImport.succeeded) { // (the per-pair files it wrote: the one data.dat made from them)
-        std::vector<std::string> names;
-        for (const auto& f : app.saveImport.plan.files) names.push_back(f.first);
-        // (the per-pair files are in place, but the save the game loads is data.dat: without it made anew from them the
-        // import isn't in play - its files taken back, said so, and the title not restarted as if it were)
-        if (!foldVitaImport(app, names)) {
-            SDL_Log("Vita import: data.dat couldn't be made from the imported saves; the files it replaced put back");
-            bool restored = !unread;
-            for (const Before& b : before)
-                if (b.had ? !crstorage::replaceFile(b.path, b.text) : !SDL_RemovePath(b.path.c_str()) && SDL_GetPathInfo(b.path.c_str(), nullptr)) {
-                    SDL_Log("Vita import: %s couldn't be put back (%s)", b.path.c_str(), SDL_GetError());
-                    restored = false;
-                }
-            app.saveImport.succeeded = false;
-            app.saveImport.message = restored
-                ? uitext::tr("The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again.")
-                : uitext::tr("The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder.");
-        }
-    }
     if (finished) {
         app.optionsOpen = false;
         app.trackerArmed = false;
@@ -966,48 +937,66 @@ std::vector<OptRow> optionRows(App& app, int page) {
         rows.back().enabled = app.optionsFromTitle;
         rows.back().hint = app.optionsFromTitle ? tr("Choose your decrypted Vita save export. Existing saves will be backed up.")
                                                : tr("Import saves from the title screen's Options.");
-        { // the Vita copy to take assets from (a folder dialog; Left / Right: none)
-            std::string shown = tr("None");
-            if (!app.vitaPath.empty()) {
-                std::string p = app.vitaPath;
-                while (p.size() > 1 && p.back() == '/') p.pop_back();
-                shown = p.substr(p.rfind('/') + 1);
+#ifdef SDL_PLATFORM_ANDROID // (no folder dialog there: the copies in the game folder's vita/ and android/, on or off)
+        static constexpr bool addOnPick = false;
+#else
+        static constexpr bool addOnPick = true;
+#endif
+        // the copy an add-on row will use - a folder chosen, else the one found in the game folder; "" none (off) - and
+        // how it reads: its folder's name, Off, "(next start)" while this run has another, "(not found)"
+        const auto addOnShown = [&](const std::string& chosen, const std::string& foundCopy, bool none, const std::string& loaded,
+                                    bool open) {
+            const std::string want = none ? std::string() : !chosen.empty() ? chosen : foundCopy;
+            std::string shown = none ? tr("Off") : tr("None");
+            if (!want.empty()) {
+                std::string p = want;
+                while (p.size() > 1 && (p.back() == '/' || p.back() == '\\')) p.pop_back();
+                const size_t slash = p.find_last_of("/\\");
+                shown = slash == std::string::npos ? p : p.substr(slash + 1);
                 if (shown.size() > 18) shown = shown.substr(0, 17) + "~";
             }
-            if (app.vitaOnly) shown = tr("The game's data");
-            else if (app.vitaPath != app.vitaLoaded) shown = trf("{0} (next start)", {shown});
-            else if (!app.vitaPath.empty() && !app.vita.isOpen()) shown = trf("{0} (not found)", {shown});
+            if (want != loaded) shown = trf("{0} (next start)", {shown});
+            else if (!want.empty() && !open) shown = trf("{0} (not found)", {shown});
+            return shown;
+        };
+        { // the Vita copy to take assets from (Enter: a folder dialog; Left / Right: on or off)
+            const std::string shown = app.vitaOnly ? std::string(tr("The game's data"))
+                                    : addOnShown(app.vitaPath, app.vitaFound, app.vitaNone, app.vitaLoaded, app.vita.isOpen());
             value(tr("Vita Assets"), shown, [&app](int dir) {
                 if (app.vitaOnly) return; // (it is the whole game here)
-                if (dir == 0) chooseVitaFolder(app);
-                else if (!app.vitaPath.empty()) app.vitaPath.clear(), app.vitaNote.clear(), saveMix(app);
+                if (dir == 0 && addOnPick) chooseVitaFolder(app);
+                else { // (turned only once settings.ini says so: one that can't be written leaves it as it was, said so)
+                    app.vitaNone = !app.vitaNone, app.vitaNote.clear();
+                    if (!saveMix(app)) app.vitaNone = !app.vitaNone, app.vitaNote = "settings.ini couldn't be written - try again";
+                }
             });
             rows.back().enabled = !app.vitaOnly && !app.androidOnly;
             rows.back().hint = app.vitaOnly ? trf("Running from the Vita copy alone: {0}", {app.vitaRoot})
                                : !app.vitaNote.empty() ? app.vitaNote
-                               : tr("Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; Left / Right: none");
+                               : addOnPick ? tr("Enter: your Vita copy's PCSG00497 folder - its textures, voices, music and scripts; "
+                                                "Left / Right: on or off")
+                                           : tr("The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; "
+                                                "Left / Right: on or off");
         }
-        { // the Android copy to take assets from (a folder holding its main.*.obb and APK; Left / Right: none)
-            std::string shown = tr("None");
-            if (!app.androidPath.empty()) {
-                std::string p = app.androidPath;
-                while (p.size() > 1 && p.back() == '/') p.pop_back();
-                shown = p.substr(p.rfind('/') + 1);
-                if (shown.size() > 18) shown = shown.substr(0, 17) + "~";
-            }
-            if (app.androidOnly) shown = tr("The game's data");
-            else if (app.androidPath != app.androidLoaded) shown = trf("{0} (next start)", {shown});
-            else if (!app.androidPath.empty() && !app.android.isOpen()) shown = trf("{0} (not found)", {shown});
+        { // the Android copy to take assets from (a folder holding its main.*.obb and APK)
+            const std::string shown = app.androidOnly ? std::string(tr("The game's data"))
+                                    : addOnShown(app.androidPath, app.androidFound, app.androidNone, app.androidLoaded,
+                                                 app.android.isOpen());
             value(tr("Android Assets"), shown, [&app](int dir) {
                 if (app.androidOnly) return; // (it is the whole game here)
-                if (dir == 0) chooseAndroidFolder(app);
-                else if (!app.androidPath.empty()) app.androidPath.clear(), app.androidNote.clear(), saveMix(app);
+                if (dir == 0 && addOnPick) chooseAndroidFolder(app);
+                else {
+                    app.androidNone = !app.androidNone, app.androidNote.clear();
+                    if (!saveMix(app)) app.androidNone = !app.androidNone, app.androidNote = "settings.ini couldn't be written - try again";
+                }
             });
             rows.back().enabled = !app.vitaOnly && !app.androidOnly;
             rows.back().hint = app.androidOnly ? trf("Running from the Android release alone: {0}", {app.android.path()})
                                : !app.androidNote.empty() ? app.androidNote
-                               : tr("Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art "
-                                    "only it has; Left / Right: none");
+                               : addOnPick ? tr("Enter: a folder with your Android copy's main.*.obb and its APK - its textures and "
+                                                "the art only it has; Left / Right: on or off")
+                                           : tr("The Android copy in the game folder's android/ - its textures and the art only it "
+                                                "has; Left / Right: on or off");
         }
         const auto speed = [&](const char* label, int* x, const char* what) { // (Off, 2x .. 5x)
             value(label, *x > 1 ? std::to_string(*x) + "x" : std::string(tr("Off")), [&app, x](int dir) {

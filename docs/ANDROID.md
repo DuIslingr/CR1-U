@@ -35,7 +35,8 @@ PVRTC - and the music as `j001m01.mca` .. `j001m30.mca` (29: no 07), Ogg Vorbis 
 `.mca` files are animations, as on iOS).
 
 `--android <folder | main.*.obb>` (or `CR_ANDROID`, or Options, Game, Android Assets; saved as
-`android=`) adds it as a source: a picture the data lacks, or one of the same size, comes from it,
+`android=`; Left / Right there turns it off - the copy found in `android/` too -, saved as `android=none`,
+which leaves an Android copy that is the whole game in use) adds it as a source: a picture the data lacks, or one of the same size, comes from it,
 and a model package's textures when it holds as many of the same sizes (the meshes stay the
 data's); the music plays from its Ogg Vorbis tracks (stb_vorbis) before the iPad's AAC (the Vita's
 ATRAC9 still first), looping at the Android build's own points (`setbgm_caf`'s table at 0x98f70,
