@@ -1748,6 +1748,7 @@ std::string dataPath(const App& app);
 bool readData(const App& app, cr::SaveData& d);
 bool saveGame(App& app, bool perfect = false);
 bool foldVitaImport(App& app, const std::vector<std::string>& files);
+std::string foldResumedVitaImport(App& app, const vitaimport::Resumed& r);
 int currentPair(const App& app);
 std::vector<int> savePlates(const App& app);
 void openSaveScreen(App& app, bool load);

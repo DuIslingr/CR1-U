@@ -41,8 +41,14 @@ class ImportTests(unittest.TestCase):
     def test_cr3_truncation_and_bad_nibbles_rejected(self):
         with self.assertRaises(vita.InvalidSave):
             vita.cr3_json(encoded({"ok": True})[:-1])
+        # (the first pair made to decode to nibbles 0 and 123 - 0 * 16 + 123 is "{" - so only the nibble
+        # check can reject it: the rest still decodes to valid JSON)
+        bad = bytearray(encoded({"ok": True}, compressed=False))
+        key = b"mediavision"
+        bad[4] = ((0 ^ key[0]) - 1) & 255
+        bad[5] = ((123 ^ key[1]) - 1) & 255
         with self.assertRaises(vita.InvalidSave):
-            vita.cr3_json(struct.pack("<I", 2) + b"aa")
+            vita.cr3_json(bytes(bad))
 
     def test_cr3_nested_play_payload(self):
         doc = {"flags": [1, 2]}
@@ -92,6 +98,135 @@ class ImportTests(unittest.TestCase):
                 vita.install({"save1.txt": "new1", "save2.txt": "new2"}, p, True)
             self.assertEqual((p / "save1.txt").read_text(), "old1")
             self.assertEqual((p / "save2.txt").read_text(), "old2")
+
+    def test_failed_restoration_keeps_the_rest_and_the_pending_marker(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            for name in ("save1.txt", "save2.txt", "save3.txt"):
+                (p / name).write_text("old" + name[4])
+            original = Path.replace
+            def fail(source, target):
+                if source.name == "save3.txt" or source.name == "save1.txt.restore":
+                    raise OSError("simulated failure")
+                return original(source, target)
+            with mock.patch.object(Path, "replace", fail), mock.patch("sys.stderr"), self.assertRaises(OSError):
+                vita.install({"save1.txt": "new1", "save2.txt": "new2", "save3.txt": "new3"}, p, True)
+            # (the one that couldn't be put back is left whole; the next still restored; the marker stays)
+            self.assertEqual((p / "save1.txt").read_text(), "new1")
+            self.assertEqual((p / "save2.txt").read_text(), "old2")
+            self.assertEqual((p / "save3.txt").read_text(), "old3")
+            self.assertTrue((p / vita.PENDING).exists())
+            with self.assertRaises(vita.InvalidSave):  # (the next import refuses until it's looked at)
+                vita.install({"save1.txt": "new1"}, p, True)
+
+    def test_pending_marker_is_owned_by_one_import(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            (p / vita.PENDING).write_text("another import's")
+            with self.assertRaises(vita.InvalidSave):
+                vita.install({"save1.txt": "new"}, p)
+            self.assertEqual((p / vita.PENDING).read_text(), "another import's")  # (not taken over, not removed)
+            self.assertFalse((p / "save1.txt").exists())
+
+    def test_pending_marker_never_follows_a_link(self):
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as elsewhere:
+            p, target = Path(folder), Path(elsewhere) / "planted"
+            try:
+                (p / vita.PENDING).symlink_to(target)  # (dangling)
+            except OSError as err:
+                if getattr(err, "winerror", None) == 1314:  # (ERROR_PRIVILEGE_NOT_HELD: Windows without Developer Mode)
+                    self.skipTest("this Windows account can't make symbolic links")
+                raise
+            with self.assertRaises(vita.InvalidSave):
+                vita.install({"save1.txt": "new"}, p)
+            self.assertFalse(target.exists())
+            self.assertFalse((p / "save1.txt").exists())
+
+    def test_failed_stage_creation_releases_the_marker(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            with mock.patch.object(vita.tempfile, "mkdtemp", side_effect=OSError("simulated full disk")), \
+                    self.assertRaises(OSError):
+                vita.install({"save1.txt": "new"}, p)
+            self.assertFalse((p / vita.PENDING).exists())
+            self.assertFalse((p / "save1.txt").exists())
+            vita.install({"save1.txt": "new"}, p)  # (the next one isn't stopped by it)
+            self.assertEqual((p / "save1.txt").read_text(), "new")
+
+    def test_stage_cleanup_failure_leaves_the_import_done(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            (p / "save1.txt").write_text("old")
+            with mock.patch.object(vita.shutil, "rmtree", side_effect=OSError("simulated busy folder")), \
+                    mock.patch("sys.stderr"):
+                backup = vita.install({"save1.txt": "new"}, p, True)
+            self.assertEqual((p / "save1.txt").read_text(), "new")
+            self.assertEqual((backup / "save1.txt").read_text(), "old")
+            self.assertFalse((p / vita.PENDING).exists())  # (finished: the next import isn't refused)
+            vita.install({"save2.txt": "new2"}, p)
+            self.assertEqual((p / "save2.txt").read_text(), "new2")
+
+    def test_marker_removal_failure_after_placement_is_not_a_failed_import(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            original = Path.unlink
+            def stuck(path, *a, **k):
+                if path.name == vita.PENDING and path.parent == p:
+                    raise PermissionError("simulated")
+                return original(path, *a, **k)
+            with mock.patch.object(Path, "unlink", stuck), mock.patch("sys.stderr") as err:
+                vita.install({"save1.txt": "new"}, p)
+            self.assertEqual((p / "save1.txt").read_text(), "new")
+            self.assertIn("could not be removed", "".join(str(c) for c in err.write.call_args_list))
+
+    def test_import_lock_held_by_another_stops_the_import(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            (p / "save1.txt").write_text("old")
+            lock = vita.take_lock(p)  # (the game's import or recovery, or another run of this tool)
+            try:
+                with self.assertRaises(vita.InvalidSave):
+                    vita.install({"save1.txt": "new"}, p, True)
+            finally:
+                vita.free_lock(lock)
+            self.assertEqual((p / "save1.txt").read_text(), "old")
+            self.assertFalse((p / vita.PENDING).exists())
+            vita.install({"save1.txt": "new"}, p, True)  # (once it's let go)
+            self.assertEqual((p / "save1.txt").read_text(), "new")
+
+    def test_failed_marker_write_leaves_no_marker(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            (p / "save1.txt").write_text("old")
+            real = vita.os.fdopen
+            def short(fd, *a, **k):
+                f = real(fd, *a, **k)
+                def write(data):
+                    f.raw.write(data[:8])
+                    raise OSError("simulated file size limit")
+                f.write = write
+                return f
+            with mock.patch.object(vita.os, "fdopen", short), self.assertRaises(OSError):
+                vita.install({"save1.txt": "new"}, p, True)
+            self.assertFalse((p / vita.PENDING).exists())
+            self.assertEqual((p / "save1.txt").read_text(), "old")
+            vita.install({"save1.txt": "new"}, p, True)  # (the next one isn't stopped by it)
+            self.assertEqual((p / "save1.txt").read_text(), "new")
+
+    def test_no_hard_links_never_renames_over_a_new_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            def appears_then_unsupported(src, dst):  # (another program's file, made after the check)
+                Path(dst).write_text("theirs")
+                raise PermissionError("hard links not supported")
+            with mock.patch.object(vita.os, "link", appears_then_unsupported), self.assertRaises(vita.InvalidSave):
+                vita.install({"save1.txt": "new"}, p)
+            self.assertEqual((p / "save1.txt").read_text(), "theirs")
+            self.assertFalse((p / vita.PENDING).exists())
+            (p / "save1.txt").unlink()
+            with mock.patch.object(vita.os, "link", side_effect=PermissionError("hard links not supported")):
+                vita.install({"save1.txt": "new"}, p)
+            self.assertEqual((p / "save1.txt").read_text(), "new")
 
     def test_permanent_bonuses_are_not_double_counted(self):
         data = bytearray(0xc24)

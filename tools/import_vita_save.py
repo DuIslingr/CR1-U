@@ -10,9 +10,11 @@ import base64
 import binascii
 from collections import Counter
 from datetime import datetime, timezone
+import errno
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -32,6 +34,10 @@ OMEGA_GENES = ((85, 114, 116, 0, 135, 187, 189, 0),
                (86, 82, 84, 0, 136, 190, 132, 0),
                (114, 81, 116, 0, 187, 189, 133, 0),
                (82, 88, 117, 0, 188, 134, 138, 0))
+# _prty_init_equip's levels for Omega's records 3..9: a record's level-up growth (pcparam_change_lv)
+# counts from max(20, its start) - Dante's scenario-0 record starts at 32 with no bonus
+OMEGA_START = (3, 1, 5, 32, 1, 1, 1)
+OMEGA_AREAS, OMEGA_MAPS = 11, 215  # the port's kNumAreas / kNumMaps: a save past them won't load
 
 
 class InvalidSave(ValueError):
@@ -50,8 +56,8 @@ def crc(data):
     return (~binascii.crc_hqx(data[2:], 0xffff)) & 0xffff
 
 
-def binary(path, size):
-    data = path.read_bytes()
+def binary(path, size, data=None):
+    data = path.read_bytes() if data is None else data
     if len(data) != size or unpack(data, "H", 2)[0] != 0x3f6:
         raise InvalidSave(f"{path.name}: wrong size or version")
     if unpack(data, "H", 0)[0] != crc(data):
@@ -82,7 +88,7 @@ def play_seconds(data):
     return integer(data, 4) * 3600 + integer(data, 8) / 1000
 
 
-def records(data, offset, count, omega):
+def records(data, offset, count, omega, active=0):
     out = []
     for c in range(count):
         o = offset + 0x4c * c
@@ -91,7 +97,9 @@ def records(data, offset, count, omega):
             level = 1
         if not 1 <= level <= (255 if omega else 100):
             raise InvalidSave(f"invalid character {c} level: {level}")
-        n = max(0, level - 20)
+        # (0..2 are the active scenario's block: their start is that block's records')
+        start = OMEGA_START[(4 + 3 * active + c if c < 3 else c) - 3] if omega and 0 <= active < 2 else 1
+        n = max(0, level - max(20, start))
         growth = [10 * n, n, n, n, n, n] if omega else [5 * n * (n + 1)] + [n * (n + 1) // 2] * 5
         total = [integer(data, o + 0xc)] + [unpack(data, "H", o + k)[0] for k in (0x16, 0x1c, 0x20, 0x24, 0x28)]
         # The original combines growth, seeds and skill points. Keep the exact
@@ -173,7 +181,7 @@ def omega_saves(data, stamp):
     if active >= 2:
         raise InvalidSave("invalid active scenario")
     money = list(unpack(data, "2i", 0xc))
-    party = records(data, 0x4a4, 10, True)
+    party = records(data, 0x4a4, 10, True, active)
     # The active records are authoritative; copy them back into that scenario's block.
     for k in range(3):
         party[4 + 3 * active + k] = party[k].replace(f"party {k} ", f"party {4 + 3 * active + k} ", 1)
@@ -189,6 +197,8 @@ def omega_saves(data, stamp):
             continue
         x, y, z, yaw = finite(unpack(data, "4f", 0x14a4 + sc * 0x14))
         area, map_id = unpack(data, "2H", 0x14b4 + sc * 0x14)
+        if area >= OMEGA_AREAS or map_id >= OMEGA_MAPS:  # (a suspend save failing here keeps the manual resume)
+            raise InvalidSave(f"invalid Omega place: area {area}, map {map_id}")
         mine = common + bags[sc]
         block = list(party)
         for k in range(3):
@@ -205,6 +215,17 @@ def omega_saves(data, stamp):
         raise InvalidSave("active scenario has no saved position")
     saves["resume.dat"] = saves[f"save{active + 1}.dat"]
     return saves
+
+
+def cr2_options(system):
+    """The system save's options (+0x80, Cr3OptionData: the BGM, SE and voice volumes as floats - 50.0 a
+    fresh one's - then the language, then the screen's byte) as CR2-U's "options" line wants them: the
+    language, the quality, the three volumes (0 .. 100) - as the native importer (vita_import.hpp)"""
+    def volume(o):
+        v = unpack(system, "f", o)[0]
+        return int(math.floor(v + 0.5)) if 0 <= v <= 100 else 50
+    language = integer(system, 0x8c)
+    return [language if 0 <= language <= 7 else 1, int(system[0x90] != 0), volume(0x80), volume(0x84), volume(0x88)]
 
 
 def cr2_save(data, system, stamp):
@@ -237,7 +258,7 @@ def cr2_save(data, system, stamp):
     rows += [line("owned", unpack(data, "I", 0x29c)), line("difficulty", [data[0x34]]),
              line("boxes", box), line("global", unpack(data, "32i", 0x824)), line("map", [map_name]),
              line("place", [x, y, z, 2 * math.atan2(q[1], q[3])]), line("saved", [stamp]),
-             line("playtime", unpack(data, "I", 0x10)), line("options", unpack(system, "5i", 0x80))]
+             line("playtime", unpack(data, "I", 0x10)), line("options", cr2_options(system))]
     return "\n".join(rows) + "\n"
 
 
@@ -294,8 +315,11 @@ def gene_values(g, uid, stocked):
 
 
 def cr3_save(doc):
-    sd, profile = doc["savedata"], doc["profile"]
-    field = sd["field"]
+    # (a section that isn't an object - "savedata": null - is a bad save, not a crash)
+    sd, profile = doc.get("savedata"), doc.get("profile")
+    field = sd.get("field") if isinstance(sd, dict) else None
+    if not all(isinstance(x, dict) for x in (sd, profile, field)):
+        raise InvalidSave("invalid CR3 savedata, profile or field section")
     dungeon, area = field["nDungeonNum"], field["nAreaNum"]
     if not 0 <= dungeon < len(CR3_DUNGEONS) or not 0 <= area < 99:
         raise InvalidSave("invalid CR3 area")
@@ -397,11 +421,16 @@ def resolve(source, game):
 def convert(source, game):
     root = resolve(source, game)
     title, slot = TITLES[game]
-    outputs, notes, used = {}, [], []
+    outputs, notes, used = {}, [], {}  # used: source path -> digest of the very bytes converted
+    def load(p, size=None):
+        data = p.read_bytes()
+        if size is not None:
+            binary(p, size, data)
+        return data, hashlib.sha256(data).hexdigest()
     def read(n, size=None):
         p = root / f"SAVEDATA{slot + n:04}.bin"
-        used.append(p)
-        return binary(p, size) if size is not None else p.read_bytes()
+        data, used[str(p)] = load(p, size)
+        return data
     if game == "cr3":
         read(0)  # include original global settings in the source manifest
         for i in range(1, 4):
@@ -412,15 +441,21 @@ def convert(source, game):
             outputs[f"save{i}.txt"] = cr3_save(doc)
             # Preserve original-only records (online metadata, achievements, alternate VS
             # loadouts, etc.) separately; the source export is never changed.
-            outputs[f"vita-slot{i}.json"] = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+            sidecar = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+            try:
+                sidecar.encode("utf-8")
+            except UnicodeEncodeError:  # (a lone surrogate from a \ud800 escape: kept, as an escape)
+                sidecar = json.dumps(doc, ensure_ascii=True, indent=2) + "\n"
+            outputs[f"vita-slot{i}.json"] = sidecar
     else:
         if game == "cr2":
             p = root / f"SAVEDATA{slot:04}.bin"
-            system = binary(p, p.stat().st_size)
+            system, digest = load(p)
+            binary(p, len(system), system)
             if len(system) not in (0x98, 0xb8):
                 raise InvalidSave("invalid CR2 system file size")
-            used.append(p)
-            outputs["system.txt"] = "CR2-U system 1\n" + line("flags", flags(system, 4, 0x7c)) + "\n" + line("options", unpack(system, "5i", 0x80)) + "\n"
+            used[str(p)] = digest
+            outputs["system.txt"] = "CR2-U system 1\n" + line("flags", flags(system, 4, 0x7c)) + "\n" + line("options", cr2_options(system)) + "\n"
             make = lambda d, stamp: {"save1.txt": cr2_save(d, system, stamp)}
             size = 0x910
         else:
@@ -434,58 +469,184 @@ def convert(source, game):
         suspend = root / f"SAVEDATA{slot + 2:04}.bin"
         if suspend.exists():
             try:
-                d = binary(suspend, size)
-                used.append(suspend)
+                d, digest = load(suspend, size)
                 resume = make(d, int(suspend.stat().st_mtime))
+                used[str(suspend)] = digest
                 outputs["cont.txt" if game == "cr2" else "resume.dat"] = resume["save1.txt" if game == "cr2" else "resume.dat"]
-            except InvalidSave as err:
+            except (InvalidSave, OSError) as err:  # (the optional suspend unreadable too: the manual save still goes in)
                 notes.append(f"Skipped suspend save: {err}. Using the valid manual save for resume.")
     if not any(k.startswith("save") for k in outputs):
         raise InvalidSave("no gameplay slots found")
     manifest = {"game": game, "title": title, "notes": notes,
-                "sources": {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in used},
+                "sources": used,
                 "outputs": sorted(outputs)}
     outputs["vita-import.json"] = json.dumps(manifest, indent=2) + "\n"
+    for name, text in outputs.items():  # (what a real import would fail to write, a dry run fails on too)
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError as err:
+            raise InvalidSave(f"{name}: text that can't be written as UTF-8") from err
     return outputs, notes
+
+
+PENDING = ".vita-import-pending.json"  # an import in progress: removed once every file is in place
+# (a file made only where there is none - never over another, never through a link, a dangling one too)
+NEW_FILE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+
+
+def new_file(path, data):
+    """`data` into `path`, made by this call (FileExistsError: something is there); a failed write removes it"""
+    fd = os.open(path, NEW_FILE, 0o666)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+    except BaseException:
+        Path(path).unlink(missing_ok=True)
+        raise
+
+
+LOCK = ".vita-import.lock"  # (the game's own import and its recovery at start take it too: one in a profile at a time)
+
+
+def take_lock(destination):
+    """the profile's import lock, held until free_lock (the system lets go of it if this ends first); the file stays.
+    POSIX: flock, as the game's; Windows: its first byte, msvcrt.locking - the game's _locking"""
+    fd = os.open(destination / LOCK, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o666)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as err:
+        os.close(fd)
+        if os.name == "nt" or err.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
+            raise InvalidSave(f"another import into {destination} is running (the game's or this tool's); "
+                              "try again once it has finished") from None
+        raise
+    return fd
+
+
+def free_lock(fd):
+    if os.name == "nt":
+        import msvcrt
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+    os.close(fd)
+
+
+def pending_record(backup, outputs):
+    return (json.dumps({"backup": str(backup) if backup else None, "outputs": sorted(outputs)}, indent=2) + "\n").encode("utf-8")
 
 
 def install(outputs, destination, replace=False):
     destination = destination.resolve()
-    existing = [name for name in outputs if (destination / name).exists()]
-    if existing and not replace:
-        raise InvalidSave("destination already contains " + ", ".join(existing) + "; use a new folder or --replace (backs up existing files)")
     destination.mkdir(parents=True, exist_ok=True)
-    backup = None
-    if existing:
-        backup = Path(tempfile.mkdtemp(prefix="vita-backup-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-"), dir=destination))
-        for name in existing:
-            shutil.copy2(destination / name, backup / name)
-    with tempfile.TemporaryDirectory(prefix=".vita-import-", dir=destination) as stage:
-        for name, text in outputs.items():
-            (Path(stage) / name).write_text(text, encoding="utf-8")
+    lock = take_lock(destination)  # (held until every file is in place and the marker gone, or all is undone)
+    try:
+        return install_locked(outputs, destination, replace)
+    finally:
+        free_lock(lock)
+
+
+def install_locked(outputs, destination, replace):
+    pending = destination / PENDING
+    # (the marker taken first, before the folder is looked at: one import at a time owns it - another
+    # finding it there stops - and only that one removes it. Whole, or removed again if it can't be)
+    try:
+        new_file(pending, pending_record(None, outputs))
+    except FileExistsError:
+        raise InvalidSave(f"an earlier import into {destination} did not finish, or one is running (see {pending}: "
+                          "its backup folder holds the saves it replaced); restore them or check the folder, then "
+                          "delete that file") from None
+    try:
+        # (a link - dangling ones too, which exists() misses - would be replaced, not its target, and can't be backed up as is)
+        links = [name for name in outputs if (destination / name).is_symlink()]
+        if links:
+            raise InvalidSave("destination files are symbolic links: " + ", ".join(links) + "; replace them with plain files first")
+        existing = [name for name in outputs if (destination / name).exists()]
+        if existing and not replace:
+            raise InvalidSave("destination already contains " + ", ".join(existing) + "; use a new folder or --replace (backs up existing files)")
+        backup = None
+        if existing:
+            backup = Path(tempfile.mkdtemp(prefix="vita-backup-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-"), dir=destination))
+            for name in existing:
+                shutil.copy2(destination / name, backup / name)
+            # (the marker names it before the first replacement: written whole beside, then put over this
+            # import's own marker)
+            record = Path(tempfile.mkdtemp(prefix=".vita-import-", dir=destination)) / PENDING
+            try:
+                new_file(record, pending_record(backup, outputs))
+                os.replace(record, pending)
+            finally:
+                record.unlink(missing_ok=True)
+                record.parent.rmdir()
+        # (the stage made under the same guard: if it can't be, the marker goes - nothing replaced yet)
+        stage = tempfile.mkdtemp(prefix=".vita-import-", dir=destination)
+    except BaseException:
+        pending.unlink(missing_ok=True)  # (nothing replaced yet)
+        raise
+    try:
+        try:
+            for name, text in outputs.items():
+                (Path(stage) / name).write_text(text, encoding="utf-8")
+            # (restore copies made before anything is replaced, so a rollback only renames)
+            if backup:
+                for name in existing:
+                    shutil.copy2(backup / name, Path(stage) / (name + ".restore"))
+        except BaseException:
+            pending.unlink(missing_ok=True)  # (nothing replaced yet)
+            raise
         written = []
         try:
             for name in outputs:
-                (Path(stage) / name).replace(destination / name)
+                src, dst = Path(stage) / name, destination / name
+                if name not in existing:
+                    # (another import may have put it there since the check: never over it without --replace)
+                    try:
+                        os.link(src, dst)
+                    except FileExistsError:
+                        raise InvalidSave(f"{dst} appeared during the import; nothing of it was kept")
+                    except OSError:  # (no hard links here: made only where nothing is - never a rename over one)
+                        try:
+                            new_file(dst, src.read_bytes())
+                        except FileExistsError:
+                            raise InvalidSave(f"{dst} appeared during the import; nothing of it was kept")
+                else:
+                    src.replace(dst)
                 written.append(name)
-        except OSError as err:
-            # Put back what was replaced, each file whole or not at all (a copy beside it, then a rename -
-            # copying over it could leave it cut short), and try every one whatever another does
+        except (OSError, InvalidSave):
             failed = []
-            for name in written:
+            for name in written:  # (each on its own: one failure doesn't stop the others)
                 try:
                     if name in existing:
-                        back = Path(stage) / (name + ".restore")
-                        shutil.copy2(backup / name, back)
-                        back.replace(destination / name)
+                        (Path(stage) / (name + ".restore")).replace(destination / name)
                     else:
                         (destination / name).unlink()
-                except OSError as undo:
-                    failed.append(f"{name} ({undo})")
+                except OSError as err:
+                    failed.append(f"{destination / name} ({err})")
             if failed:
-                raise OSError(f"{err}; and could not put back {', '.join(failed)}" +
-                              (f" - the earlier files are in {backup}" if backup else "")) from err
+                print("Could not restore " + "; ".join(failed) + (f". The previous saves are in {backup}" if backup else "")
+                      + f"; {pending} stays until they are put back", file=sys.stderr)
+            else:
+                pending.unlink()
             raise
+        # (every file in place: the import done - the marker goes now, before the stage's removal can fail; one that
+        # can't go is told, not called a failed import)
+        try:
+            pending.unlink()
+        except OSError as err:
+            print(f"The saves are imported, but {pending} could not be removed ({err}); delete it before the next import",
+                  file=sys.stderr)
+    finally:
+        try:
+            shutil.rmtree(stage)
+        except OSError as err:  # (a leftover of its own: the import's outcome stands)
+            print(f"The import's staging folder {stage} could not be removed ({err}); it can be deleted", file=sys.stderr)
     return backup
 
 
@@ -511,7 +672,7 @@ def main():
                 print("Previous saves backed up to", backup)
         print(("Validated" if args.dry_run else "Imported") + f" {args.game}: " + ", ".join(outputs))
         print("Destination:", args.output.resolve())
-    except (OSError, ValueError, KeyError, struct.error, binascii.Error) as err:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, struct.error, binascii.Error) as err:  # (malformed input too)
         parser.exit(1, f"Import failed: {err}\n")
 
 

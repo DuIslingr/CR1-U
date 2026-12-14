@@ -61,6 +61,18 @@ msgid "{0} (patched over English)"
 msgstr "{0} (à la place de l'anglais)"
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+"Les sauvegardes Vita ont été copiées, mais la sauvegarde du jeu n'a pas pu être créée à partir d'elles. Votre sauvegarde précédente reste celle utilisée ; réessayez l'importation."
+
+#: src/app/menus.cpp src/app/scene_fx.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"La sauvegarde du jeu n'a pas pu être créée à partir des sauvegardes Vita, et les fichiers remplacés n'ont pas tous pu être remis en place : leurs copies se trouvent dans le dossier vita-backup du dossier de sauvegarde."
+
+#: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
 msgstr "Quitter le jeu ?"
 
@@ -91,18 +103,6 @@ msgstr "Graphismes"
 #: src/app/scene_fx.cpp
 msgid "Cheats"
 msgstr "Triches"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
-msgstr ""
-"Les sauvegardes Vita ont été copiées, mais la sauvegarde du jeu n'a pas pu être créée à partir d'elles. Votre sauvegarde précédente reste celle utilisée ; réessayez l'importation."
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr ""
-"La sauvegarde du jeu n'a pas pu être créée à partir des sauvegardes Vita, et les fichiers remplacés n'ont pas tous pu être remis en place : leurs copies se trouvent dans le dossier vita-backup du dossier de sauvegarde."
 
 #: src/app/scene_fx.cpp
 msgid "Text Language"
@@ -574,6 +574,20 @@ msgstr "ce GPU ne peut pas exécuter FSR 3.1"
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
 msgstr "MetalFX est d'Apple : macOS uniquement"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr ""
+"Une importation de sauvegardes Vita a été interrompue et n'a pu être terminée qu'en partie : certaines sauvegardes sont celles importées, les autres sont toujours les anciennes. Le jeu tentera de la terminer au prochain démarrage."
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
+msgstr ""
+"Les sauvegardes d'avant l'importation se trouvent dans\n"
+"{0}"
 
 #: src/platform/setup.cpp
 msgid "Any file"

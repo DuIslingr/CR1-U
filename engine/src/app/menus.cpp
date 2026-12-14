@@ -189,6 +189,48 @@ bool foldVitaImport(App& app, const std::vector<std::string>& written) {
     return cr::writeSave(dataPath(app), d);
 }
 
+// An import finished at this start (vitaimport::resume: its files all in place, `r.files`): data.dat made from them, as
+// Options' Import does right after its install - unless that was done already (a start that finished it, the import
+// whose marker alone was left), or the player has saved since: a data.dat newer than every file of the import is kept.
+// One that can't be made: the import's files taken back - the backup's copies put back, those it added removed -, so
+// the earlier save and its resume point stay the ones in use, as Options' Import does. "" done (or nothing to do), else
+// what to tell the player
+std::string foldResumedVitaImport(App& app, const vitaimport::Resumed& r) {
+    namespace fs = std::filesystem;
+    if (r.outcome != vitaimport::Resumed::Finished && r.outcome != vitaimport::Resumed::MarkerLeft) return {};
+    std::vector<std::string> saves; // (the files data.dat is made from: save1 .. save4.dat, resume.dat)
+    for (const std::string& name : r.files)
+        if (name == "resume.dat" || (name.size() == 9 && name.compare(0, 4, "save") == 0 && name.compare(5, 4, ".dat") == 0)) saves.push_back(name);
+    if (saves.empty()) return {};
+    std::error_code ec;
+    fs::file_time_type newest = fs::file_time_type::min();
+    for (const std::string& name : saves)
+        if (const fs::file_time_type t = fs::last_write_time(fs::u8path(savePath(app, name.c_str())), ec); !ec && t > newest) newest = t;
+    const fs::file_time_type made = fs::last_write_time(fs::u8path(dataPath(app)), ec);
+    if (!ec && made >= newest) return {}; // (made from them already, or saved since)
+    if (foldVitaImport(app, r.files)) {
+        SDL_Log("vita import: data.dat made from the finished import's saves");
+        return {};
+    }
+    SDL_Log("vita import: data.dat couldn't be made from the finished import's saves; the files it replaced put back");
+    bool restored = true;
+    for (const std::string& name : r.files) {
+        const std::string live = savePath(app, name.c_str());
+        const std::string kept = r.backup.empty() ? std::string() : (fs::u8path(r.backup) / fs::u8path(name)).u8string();
+        size_t n = 0;
+        bool back = true;
+        if (!kept.empty() && fs::is_regular_file(fs::u8path(kept), ec)) { // (a plain file: a folder opened as one reads as empty on macOS)
+            void* b = SDL_LoadFile(kept.c_str(), &n);
+            back = b && crstorage::replaceFile(live, std::string(static_cast<const char*>(b), n));
+            SDL_free(b);
+        } else // (none before the import: the one it added removed)
+            back = SDL_RemovePath(live.c_str()) || !SDL_GetPathInfo(live.c_str(), nullptr);
+        if (!back) SDL_Log("vita import: %s couldn't be put back (%s)", live.c_str(), SDL_GetError()), restored = false;
+    }
+    return restored ? tr("The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again.")
+                    : tr("The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder.");
+}
+
 // SaveData_Save: the whole game into data.dat with the pair in play's place and "saved" mark (the
 // other pairs' places kept)
 bool saveGame(App& app, bool perfect) {

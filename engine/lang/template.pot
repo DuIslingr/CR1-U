@@ -60,6 +60,16 @@ msgid "{0} (patched over English)"
 msgstr ""
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+
+#: src/app/menus.cpp src/app/scene_fx.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+
+#: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
 msgstr ""
 
@@ -89,16 +99,6 @@ msgstr ""
 
 #: src/app/scene_fx.cpp
 msgid "Cheats"
-msgstr ""
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
-msgstr ""
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -547,6 +547,17 @@ msgstr ""
 
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
+msgstr ""
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr ""
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
 msgstr ""
 
 #: src/platform/setup.cpp

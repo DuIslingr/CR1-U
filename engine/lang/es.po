@@ -61,6 +61,18 @@ msgid "{0} (patched over English)"
 msgstr "{0} (parcheado sobre el inglés)"
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+"Las partidas de Vita se copiaron, pero no se pudo crear con ellas la partida del juego. Se sigue usando tu partida anterior; vuelve a intentar la importación."
+
+#: src/app/menus.cpp src/app/scene_fx.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"No se pudo crear la partida a partir de las partidas de Vita, y no se pudieron restaurar todos los archivos que reemplazaron: hay copias en la carpeta vita-backup de la carpeta de partidas."
+
+#: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
 msgstr "¿Salir del juego?"
 
@@ -91,18 +103,6 @@ msgstr "Gráficos"
 #: src/app/scene_fx.cpp
 msgid "Cheats"
 msgstr "Trucos"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
-msgstr ""
-"Las partidas de Vita se copiaron, pero no se pudo crear con ellas la partida del juego. Se sigue usando tu partida anterior; vuelve a intentar la importación."
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr ""
-"No se pudo crear la partida a partir de las partidas de Vita, y no se pudieron restaurar todos los archivos que reemplazaron: hay copias en la carpeta vita-backup de la carpeta de partidas."
 
 #: src/app/scene_fx.cpp
 msgid "Text Language"
@@ -577,6 +577,20 @@ msgstr "esta GPU no puede ejecutar FSR 3.1"
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
 msgstr "MetalFX es de Apple: solo macOS"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr ""
+"Una importación de partidas de Vita se interrumpió y solo se pudo completar en parte: algunas partidas son las importadas y las demás siguen siendo las de antes. El juego intentará completarla en el próximo inicio."
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
+msgstr ""
+"Las partidas de antes de la importación están en\n"
+"{0}"
 
 #: src/platform/setup.cpp
 msgid "Any file"

@@ -98,7 +98,10 @@ struct Session {
                 return;
             }
             try {
-                const std::string backup = install(plan, profile);
+                std::string leftover;
+                const std::string backup = install(plan, profile, {}, &leftover);
+                if (!leftover.empty()) // (imported: the next start removes the marker once it finds every file in place)
+                    SDL_Log("vita import: %s", leftover.c_str());
                 succeeded = true;
                 message = uitext::trf("Imported {0} save slot(s).", {std::to_string(plan.slots)}) + "\n";
                 if (!backup.empty())

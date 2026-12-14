@@ -61,6 +61,18 @@ msgid "{0} (patched over English)"
 msgstr "{0}（英語に上書き）"
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
+msgid ""
+"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+msgstr ""
+"Vitaのセーブデータはコピーされましたが、ゲームのセーブデータを作成できませんでした。以前のセーブデータがそのまま使われます。もう一度インポートしてください。"
+
+#: src/app/menus.cpp src/app/scene_fx.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"Vitaのセーブデータからゲームのセーブを作成できず、置き換えたファイルもすべては元に戻せませんでした。コピーはセーブフォルダ内のvita-backupフォルダにあります。"
+
+#: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
 msgstr "ゲームを終了しますか？"
 
@@ -91,18 +103,6 @@ msgstr "グラフィック"
 #: src/app/scene_fx.cpp
 msgid "Cheats"
 msgstr "チート"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
-msgstr ""
-"Vitaのセーブデータはコピーされましたが、ゲームのセーブデータを作成できませんでした。以前のセーブデータがそのまま使われます。もう一度インポートしてください。"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr ""
-"Vitaのセーブデータからゲームのセーブを作成できず、置き換えたファイルもすべては元に戻せませんでした。コピーはセーブフォルダ内のvita-backupフォルダにあります。"
 
 #: src/app/scene_fx.cpp
 msgid "Text Language"
@@ -551,6 +551,20 @@ msgstr "このGPUではFSR 3.1を実行できません"
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
 msgstr "MetalFXはApple製のためmacOS専用です"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr ""
+"Vitaのセーブの取り込みが中断され、一部しか完了できませんでした。一部のセーブは取り込んだものに、残りは以前のままになっています。次回の起動時に完了を試みます。"
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
+msgstr ""
+"取り込み前のセーブの保存先：\n"
+"{0}"
 
 #: src/platform/setup.cpp
 msgid "Any file"

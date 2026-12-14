@@ -22,6 +22,13 @@ Import is available from title-screen Options; the entry is disabled during play
 so the current session cannot overwrite an imported save.
 Game dumps and encrypted system backups are not save exports.
 
+An import the game is stopped in (closed, killed, the power cut) is finished at the next start, before any
+save is read: `.vita-import-pending.json` in the profile names its staged files, each checked before it is
+put in place, and a slot saved since the import began is never replaced. CR1 then makes `data.dat` from the
+imported files as the import would have. One that can only be partly finished is told before the title; its
+marker, staged files and backup are kept for the next start. The profile's `.vita-import.lock` lets one
+import (the game's or the converter's below) or recovery run at a time.
+
 ## Optional command-line converter
 
 `tools/import_vita_save.py` converts **decrypted, exported** Vita saves for CR1,

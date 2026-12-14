@@ -1,6 +1,13 @@
 // Synthetic exports only. These tests need no game assets or display server.
 #include "platform/vita_import_ui.hpp"
+#include <cstdlib>
 #include <iostream>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 using namespace vitaimport;
 void check(bool good, const char *message) {
@@ -61,7 +68,55 @@ Bytes encoded(const std::string &json, bool compressed) {
     out.insert(out.end(), body.begin(), body.end());
     return out;
 }
-int main() {
+// An import the app is stopped in: a child run of this test puts `stopAfter` of these in place, then
+// ends at once - no rollback, no cleanup -, as a process killed there would
+Plan interruptedPlan() {
+    Plan p;
+    p.slots = 3;
+    p.files = {{"save1.txt", "new 1"}, {"save2.txt", "new 2"}, {"save3.txt", "new 3"}, {"vita-slot1.json", "{\"new\":1}"}};
+    return p;
+}
+int interruptedChild(const std::string &dest, int stopAfter) {
+    install(interruptedPlan(), dest, [&](size_t placed) {
+        if (int(placed) == stopAfter)
+            std::_Exit(7);
+    });
+    return 0;
+}
+// the child run with its arguments as they are - no shell between: a path holding $, %, ` or quotes reaches it whole -;
+// its exit status (7: it stopped where it was asked to), -1 if it didn't run
+int installStopped(const char *self, const fs::path &dest, int stopAfter) {
+    const std::string to = dest.u8string(), after = std::to_string(stopAfter);
+#ifdef _WIN32
+    // (_spawnv joins its arguments with spaces: each quoted - a path holds no '"', and this one ends in no '\')
+    const std::string exe = "\"" + std::string(self) + "\"", where = "\"" + to + "\"";
+    const char *args[] = {exe.c_str(), "--interrupted-install", where.c_str(), after.c_str(), nullptr};
+    return int(_spawnv(_P_WAIT, self, args));
+#else
+    const pid_t child = fork();
+    if (child < 0)
+        return -1;
+    if (child == 0) {
+        execl(self, self, "--interrupted-install", to.c_str(), after.c_str(), static_cast<char *>(nullptr));
+        _exit(127);
+    }
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0)
+        if (errno != EINTR)
+            return -1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#endif
+}
+fs::path only(const fs::path &d, const std::string &prefix) {
+    fs::path found;
+    for (const auto &f : fs::directory_iterator(d))
+        if (f.is_directory() && f.path().filename().u8string().rfind(prefix, 0) == 0)
+            found = f.path();
+    return found;
+}
+int main(int argc, char **argv) {
+    if (argc == 4 && std::string(argv[1]) == "--interrupted-install")
+        return interruptedChild(argv[2], std::atoi(argv[3]));
     const fs::path root = fs::temp_directory_path() / ("vita-import-test-" + unique());
     try {
         fs::create_directories(root);
@@ -158,6 +213,119 @@ int main() {
         bad.files = {{"../outside", "invalid"}};
         rejects([&] { install(bad, dest.u8string()); });
         check(!fs::exists(root / "outside"), "Output path escaped profile");
+        // An import stopped after some files are in place (the app killed there): the next start finishes it
+        // from the stage, the previous saves kept in the backup. A staged file not the one the marker records
+        // is never put in place - nor anything else of it -, and the marker stays
+        for (int stopAfter : {1, 2, 4}) {
+            // (a $ in its name: a shell would have made it another path - the child was run as it is)
+            const fs::path cut = root / ("interrupted-$USER-" + std::to_string(stopAfter));
+            fs::create_directory(cut);
+            for (const char *name : {"save1.txt", "save2.txt", "save3.txt"})
+                write(cut / name, std::string("old ") + name);
+            check(installStopped(argv[0], cut, stopAfter) == 7, "The interrupted import didn't stop where it was asked to");
+            check(fs::exists(cut / kPending), "An interrupted import left no marker");
+            const fs::path backup = only(cut, "vita-backup-"), stage = only(cut, ".vita-import-");
+            check(!backup.empty() && !stage.empty(), "An interrupted import's backup and stage");
+            check(content(cut / "save1.txt") == "new 1" && (stopAfter == 4 || content(cut / "save3.txt") == "old save3.txt"),
+                  "The interruption came after the files asked for");
+            const Resumed r = resume(cut.u8string());
+            check(r.outcome == Resumed::Finished, "The next start didn't finish an interrupted import");
+            for (const auto &[name, data] : interruptedPlan().files)
+                check(content(cut / name) == data, "A finished import's file not the imported one");
+            check(!fs::exists(cut / kPending) && !fs::exists(stage), "A finished import's marker or stage left");
+            for (const char *name : {"save1.txt", "save2.txt", "save3.txt"})
+                check(content(backup / name) == std::string("old ") + name, "A finished import's backup changed");
+            check(resume(cut.u8string()).outcome == Resumed::None, "A finished import resumed again");
+        }
+        {
+            const fs::path cut = root / "interrupted-bad-stage";
+            fs::create_directory(cut);
+            for (const char *name : {"save1.txt", "save2.txt", "save3.txt"})
+                write(cut / name, std::string("old ") + name);
+            check(installStopped(argv[0], cut, 1) == 7, "The interrupted import didn't stop where it was asked to");
+            const fs::path backup = only(cut, "vita-backup-"), stage = only(cut, ".vita-import-");
+            check(!stage.empty(), "An interrupted import's stage");
+            write(stage / "save3.txt", "new"); // (cut short: a stage written partly)
+            const Resumed half = resume(cut.u8string());
+            check(half.outcome == Resumed::Partial && half.placed == 1 && fs::path(fs::u8path(half.backup)) == backup,
+                  "A partly staged file was taken, or the import's half in place not told (how many, the backup)");
+            check(content(cut / "save2.txt") == "old save2.txt" && content(cut / "save3.txt") == "old save3.txt" &&
+                      !fs::exists(cut / "vita-slot1.json"),
+                  "An unfinishable import put files in place");
+            check(fs::exists(cut / kPending) && content(backup / "save2.txt") == "old save2.txt",
+                  "An unfinishable import's marker or backup removed");
+            write(stage / "save3.txt", "old 3"); // (its size, other bytes)
+            check(resume(cut.u8string()).outcome == Resumed::Partial && content(cut / "save2.txt") == "old save2.txt",
+                  "A staged file of other bytes was taken");
+            fs::remove(stage / "save3.txt");
+            check(resume(cut.u8string()).outcome == Resumed::Partial, "A missing staged file was passed over");
+            // (the desktop tool's marker: no stage named - left alone)
+            const fs::path tool = root / "interrupted-tool";
+            fs::create_directory(tool);
+            write(tool / "save1.txt", "old");
+            write(tool / kPending, "{\"backup\": null, \"outputs\": [\"save1.txt\"]}\n");
+            check(resume(tool.u8string()).outcome == Resumed::Failed && fs::exists(tool / kPending) &&
+                      content(tool / "save1.txt") == "old",
+                  "The desktop tool's marker was acted on");
+        }
+        {
+            auto stopped = [&](const char *name) { // (an import stopped after its first file, save1.txt)
+                const fs::path cut = root / name;
+                fs::create_directory(cut);
+                for (const char *n : {"save1.txt", "save2.txt", "save3.txt"})
+                    write(cut / n, std::string("old ") + n);
+                check(installStopped(argv[0], cut, 1) == 7, "The interrupted import didn't stop where it was asked to");
+                return cut;
+            };
+            // a slot saved since the import began (a start that couldn't finish it, then play): never replaced by it
+            const fs::path saved = stopped("interrupted-saved-since");
+            write(saved / "save2.txt", "played since");
+            check(resume(saved.u8string()).outcome == Resumed::Partial && content(saved / "save2.txt") == "played since" &&
+                      content(saved / "save3.txt") == "old save3.txt" && fs::exists(saved / kPending),
+                  "A save made since the import began was replaced by it");
+            write(saved / "save2.txt", "old save2.txt"); // (as the import found it: the backup's)
+            check(resume(saved.u8string()).outcome == Resumed::Finished && content(saved / "save2.txt") == "new 2",
+                  "A slot as the import found it wasn't finished");
+            // a record's number JSON holds but an int64 doesn't (save2.txt's size 1e16, past 2^53): refused, not thrown -
+            // the import's half in place told -, the marker kept as it is
+            const fs::path huge = stopped("interrupted-huge-number");
+            const std::string record = content(huge / kPending);
+            const size_t at = record.find("\"size\": ", record.find("\"save2.txt\": {"));
+            check(at != std::string::npos, "The marker's size");
+            const std::string bad = record.substr(0, at) + "\"size\": 1e16" + record.substr(record.find(',', at));
+            write(huge / kPending, bad);
+            const Resumed big = resume(huge.u8string());
+            check(big.outcome == Resumed::Partial && content(huge / kPending) == bad && content(huge / "save2.txt") == "old save2.txt",
+                  "A marker's number out of range not refused, or the marker changed");
+            // the profile's import lock held (another start's recovery, the game's or the tool's import): nothing done
+            const fs::path held = stopped("interrupted-locked");
+            {
+                const ImportLock other(held);
+                check(other.held, "The import lock taken");
+                check(resume(held.u8string()).outcome == Resumed::Failed && content(held / "save2.txt") == "old save2.txt",
+                      "An import recovered under another's lock");
+                rejects([&] { install(interruptedPlan(), held.u8string()); });
+                check(content(held / "save2.txt") == "old save2.txt" && fs::exists(held / kPending), "An import ran under another's lock");
+            }
+            check(resume(held.u8string()).outcome == Resumed::Finished && content(held / "save2.txt") == "new 2",
+                  "An import not recovered once the lock was let go");
+#ifndef _WIN32
+            // a stage whose files can't be moved out (its folder read-only): the slot keeps the previous save - it's
+            // replaced in one step, never removed first
+            if (geteuid() != 0) {
+                const fs::path locked = stopped("interrupted-read-only-stage");
+                const fs::path stage = only(locked, ".vita-import-");
+                fs::permissions(stage, fs::perms::owner_read | fs::perms::owner_exec);
+                const bool partial = resume(locked.u8string()).outcome == Resumed::Partial;
+                fs::permissions(stage, fs::perms::owner_all);
+                check(partial && fs::exists(locked / "save2.txt") && content(locked / "save2.txt") == "old save2.txt",
+                      "A slot removed before its import's file could take its place");
+                check(resume(locked.u8string()).outcome == Resumed::Finished && content(locked / "save2.txt") == "new 2",
+                      "A read-only stage's import not finished once it could be");
+            }
+#endif
+        }
+        std::cout << "interrupted import: finished at the next start, refused from a bad stage passed\n";
         Bytes corrupt = read(root / "PCSG00497/SAVEDATA0001.bin");
         corrupt[100] ^= 1;
         write(root / "PCSG00497/SAVEDATA0001.bin", std::string(corrupt.begin(), corrupt.end()));

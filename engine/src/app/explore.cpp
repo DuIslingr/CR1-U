@@ -4243,6 +4243,68 @@ int timingSelfTest(App& app) {
     return problems;
 }
 
+// A Vita import finished at a start (vitaimport::resume's Finished): data.dat made from its saves once - not again at
+// the next start, nor over a save made since -; one that can't be made: the import's files taken back (the backup's
+// copies put back, those it added removed), data.dat as it was and the player told (a folder of its own in the profile)
+int resumedImportSelfTest(App& app) {
+    namespace fs = std::filesystem;
+    const std::string keep = app.saveDirOverride;
+    app.saveDirOverride = userDir() + "resumed-import-test-" + std::to_string(SDL_GetTicksNS()) + "/";
+    SDL_CreateDirectory(app.saveDirOverride.c_str());
+    int problems = 0;
+    const auto check = [&](bool ok, const char* what) {
+        if (!ok) std::printf("  resumed import: %s NOT as it should be\n", what), ++problems;
+    };
+    const auto finished = [](std::vector<std::string> files, std::string backup) {
+        vitaimport::Resumed r;
+        r.outcome = vitaimport::Resumed::Finished, r.files = std::move(files), r.backup = std::move(backup);
+        return r;
+    };
+    const auto text = [&](const char* name) {
+        size_t n = 0;
+        void* b = SDL_LoadFile(savePath(app, name).c_str(), &n);
+        std::string t = b ? std::string(static_cast<const char*>(b), n) : std::string();
+        SDL_free(b);
+        return t;
+    };
+    const auto age = [&](const char* name) { // (written an hour ago: older than the import's files)
+        std::error_code ec;
+        fs::last_write_time(fs::u8path(savePath(app, name)), fs::file_time_type::clock::now() - std::chrono::hours(1), ec);
+    };
+    const auto keptCopies = [&] { // (data-before-import-<time>.dat: foldVitaImport's copy of the data.dat it replaced)
+        int n = 0;
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator(fs::u8path(app.saveDirOverride), ec))
+            n += e.path().filename().u8string().rfind("data-before-import-", 0) == 0;
+        return n;
+    };
+    cr::SaveData save = captureSave(app);
+    save.area = 7, save.map = 97; // (a place a save can hold: the Ark's - the test's state may be in none)
+    check(cr::writeSave(savePath(app, "data.dat"), save), "the earlier data.dat written");
+    age("data.dat");
+    check(cr::writeSave(savePath(app, "save1.dat"), save), "the import's save1.dat written");
+    check(foldResumedVitaImport(app, finished({"save1.dat"}, "")).empty() && keptCopies() == 1, "the finished import made into data.dat");
+    check(foldResumedVitaImport(app, finished({"save1.dat"}, "")).empty() && keptCopies() == 1,
+          "data.dat newer than the import's files (made from them, or saved since) made again");
+    // (data.dat can't be made from them: save2.dat the backup's put back, save3.dat - none before - removed)
+    const fs::path backup = fs::u8path(app.saveDirOverride + "vita-backup-test");
+    fs::create_directory(backup);
+    SDL_SaveFile((backup / "save2.dat").u8string().c_str(), "OLD2", 4);
+    SDL_SaveFile(savePath(app, "save2.dat").c_str(), "NEW2", 4);
+    SDL_SaveFile(savePath(app, "save3.dat").c_str(), "NEW3", 4);
+    age("data.dat");
+    const std::string data = text("data.dat");
+    const std::string told = foldResumedVitaImport(app, finished({"save2.dat", "save3.dat"}, backup.u8string()));
+    check(!told.empty() && text("save2.dat") == "OLD2" && !SDL_GetPathInfo(savePath(app, "save3.dat").c_str(), nullptr) && text("data.dat") == data &&
+              keptCopies() == 1,
+          "an import data.dat can't be made from taken back, the player told");
+    std::error_code ec;
+    fs::remove_all(fs::u8path(app.saveDirOverride), ec);
+    app.saveDirOverride = keep;
+    std::printf("resumed import: data.dat made once from a finished import, taken back when it can't be; %d problems\n", problems);
+    return problems;
+}
+
 int runSelfTest(App& app) {
     app.persist = false;
     app.trophy.live = false; // (none unlocked by the other checks - trophiesSelfTest turns them on for its own)
@@ -4367,6 +4429,7 @@ int runSelfTest(App& app) {
     if (SDL_getenv("CR_SELFTEST_LIFECYCLE")) return fieldLifecycleSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_MOBILE")) return scrListSelfTest() + mobileInputSelfTest(app) + mobileTransitionSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_CONTROLS")) return controlHintsSelfTest(app) + addOnRowsSelfTest(app) ? 1 : 0;
+    if (SDL_getenv("CR_SELFTEST_RESUMED_IMPORT")) return resumedImportSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_TROPHIES")) return trophiesSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_FIELD")) return fieldPresentationSelfTest(app) ? 1 : 0;
     if (SDL_getenv("CR_SELFTEST_FIELD_RENDER")) return fieldRenderSelfTest(app) ? 1 : 0;
@@ -4381,7 +4444,7 @@ int runSelfTest(App& app) {
         setMode(app, Mode::Maps);
         return battleSelfTest(app, frames, glErrors) ? 1 : 0;
     }
-    int glErrors = controlHintsSelfTest(app) + addOnRowsSelfTest(app) + trophiesSelfTest(app) + fieldPresentationSelfTest(app) + fieldRenderSelfTest(app) +
+    int glErrors = controlHintsSelfTest(app) + addOnRowsSelfTest(app) + resumedImportSelfTest(app) + trophiesSelfTest(app) + fieldPresentationSelfTest(app) + fieldRenderSelfTest(app) +
                    scrListSelfTest(), frames = 0, failedModels = 0;
     setMode(app, Mode::Models);
     for (size_t i = 0; i < app.models.size(); ++i) {
