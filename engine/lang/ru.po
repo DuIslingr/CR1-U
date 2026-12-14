@@ -60,17 +60,11 @@ msgstr "{0} (фанатский перевод)"
 msgid "{0} (patched over English)"
 msgstr "{0} (поверх английского)"
 
-#: src/app/menus.cpp src/app/scene_fx.cpp
+#: src/app/menus.cpp
 msgid ""
 "The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
 msgstr ""
 "Сохранения Vita скопированы, но создать из них сохранение игры не удалось. По-прежнему используется прежнее сохранение; попробуйте импортировать ещё раз."
-
-#: src/app/menus.cpp src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr ""
-"Не удалось создать сохранение игры из сохранений Vita, и заменённые файлы не удалось вернуть полностью: их копии находятся в папке vita-backup в папке сохранений."
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -583,6 +577,18 @@ msgid ""
 "An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
 "Импорт сохранений Vita был прерван и завершён лишь частично: часть сохранений уже импортирована, остальные остались прежними. Игра попробует завершить его при следующем запуске."
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder."
+msgstr ""
+"Импорт сохранений Vita конвертером (tools/import_vita_save.py) был прерван: часть сохранений может быть импортированной, а часть — прежней. Верните сохранения из его папки резервной копии, если он её создал, затем удалите .vita-import-pending.json из папки сохранений."
+
+#: src/main.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"Не удалось создать сохранение игры из сохранений Vita, и заменённые файлы не удалось вернуть полностью: их копии находятся в папке vita-backup в папке сохранений."
 
 #: src/main.cpp
 msgid ""

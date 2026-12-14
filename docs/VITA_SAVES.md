@@ -22,12 +22,23 @@ Import is available from title-screen Options; the entry is disabled during play
 so the current session cannot overwrite an imported save.
 Game dumps and encrypted system backups are not save exports.
 
-An import the game is stopped in (closed, killed, the power cut) is finished at the next start, before any
-save is read: `.vita-import-pending.json` in the profile names its staged files, each checked before it is
-put in place, and a slot saved since the import began is never replaced. CR1 then makes `data.dat` from the
-imported files as the import would have. One that can only be partly finished is told before the title; its
-marker, staged files and backup are kept for the next start. The profile's `.vita-import.lock` lets one
-import (the game's or the converter's below) or recovery run at a time.
+An import the game is stopped in (closed, crashed, killed) is finished at the next start, before any save is read:
+`.vita-import-pending.json` in the profile names its staged files, each checked before it is put in place, and a
+slot saved since the import began is never replaced. CR1's `data.dat` is made from the imported files inside the
+import: the marker stays until that is done, so a start stopped before it makes it then (once - not again if it was
+made already). If the game was saved since the import began (a start that couldn't finish it, then play), that save
+is kept and the import is taken back: the files it replaced are put back from its `vita-backup-...` folder, those
+it added removed, and the game says so - import again to use the Vita saves. An import that can only be partly
+finished is told before the title; its marker, staged files and backup are kept for the next start, and until it
+is finished `data.dat` isn't made from the per-pair files (half of them may be the import's). While a marker is
+there no new import begins. The profile's `.vita-import.lock` lets one import (the game's or the converter's
+below) or recovery run at a time. The game never finishes the converter's import: one cut short is told at the
+start - put back the saves from the backup folder it names, if it made one, then delete the marker.
+
+This covers a game that stops - not a power cut or a system crash: files are renamed into place without being
+forced to the disk first (no fsync, as for every save - [STORAGE_SAFETY.md](STORAGE_SAFETY.md)), so after one
+the marker or a staged file may be missing. Keep the `vita-backup-...` folder until you have checked the imported
+saves.
 
 ## Optional command-line converter
 

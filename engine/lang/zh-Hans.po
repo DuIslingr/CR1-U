@@ -60,15 +60,10 @@ msgstr "{0}（民间翻译）"
 msgid "{0} (patched over English)"
 msgstr "{0}（覆盖英文）"
 
-#: src/app/menus.cpp src/app/scene_fx.cpp
+#: src/app/menus.cpp
 msgid ""
 "The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
 msgstr "Vita 存档已复制，但无法用它们生成游戏存档。仍在使用你之前的存档；请重新导入。"
-
-#: src/app/menus.cpp src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr "无法用 Vita 存档生成游戏存档，且被替换的文件未能全部恢复：它们的副本位于存档文件夹中的 vita-backup 文件夹。"
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -555,6 +550,17 @@ msgstr "MetalFX是Apple的技术，仅限macOS"
 msgid ""
 "An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr "Vita存档的导入被中断，只完成了一部分：部分存档已是导入的存档，其余仍是原有存档。游戏将在下次启动时尝试完成导入。"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder."
+msgstr ""
+"转换工具（tools/import_vita_save.py）导入 Vita 存档时被中断：部分存档可能是导入的，其余仍是之前的。如果它创建了备份文件夹，请从中放回存档，然后从存档文件夹中删除 .vita-import-pending.json。"
+
+#: src/main.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr "无法用 Vita 存档生成游戏存档，且被替换的文件未能全部恢复：它们的副本位于存档文件夹中的 vita-backup 文件夹。"
 
 #: src/main.cpp
 msgid ""

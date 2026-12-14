@@ -807,42 +807,13 @@ std::string sysLabel(const App& app, int id, const char* fallback) {
 
 void saveImportAnswer(App& app, bool yes) {
     const bool finished = app.saveImport.state == vitaimport::Session::Result && app.saveImport.succeeded;
-    const bool installing = app.saveImport.state == vitaimport::Session::Confirm && yes;
-    // (the files the import is to replace, as they are now - or that there is none -: put back should data.dat not be
-    // made from it, so a failed import leaves the earlier save and its resume point in use, not the import's resume.dat
-    // offered at Start over the earlier save. One there that can't be read isn't put back - the import's own copy of it
-    // in vita-backup-<n>/, its install couldn't copy it either)
-    struct Before { std::string path, text; bool had; };
-    std::vector<Before> before;
-    bool unread = false;
-    if (installing)
-        for (const auto& f : app.saveImport.plan.files) {
-            const std::string path = savePath(app, f.first.c_str());
-            size_t n = 0;
-            if (void* b = SDL_LoadFile(path.c_str(), &n)) before.push_back({path, std::string(static_cast<const char*>(b), n), true}), SDL_free(b);
-            else if (!SDL_GetPathInfo(path.c_str(), nullptr)) before.push_back({path, std::string(), false});
-            else unread = true;
-        }
+    // (the per-pair files are in place, but the save the game loads is data.dat: made anew from them inside the import -
+    // under its lock, its marker still there, so a start finishes it if the game stops first -; one that can't be made
+    // has the import taken back - the files it replaced put back from its backup -, so the earlier save and its resume
+    // point stay in use, said so, and the title not restarted as if it were)
+    app.saveImport.commit = [&app](const std::vector<std::string>& files, bool savedSince) { return commitVitaImport(app, files, savedSince); };
+    app.saveImport.watch = {"data.dat"};
     app.saveImport.answer(yes, app.saveDirOverride.empty() ? cr::saveDir() : app.saveDirOverride);
-    if (installing && app.saveImport.succeeded) { // (the per-pair files it wrote: the one data.dat made from them)
-        std::vector<std::string> names;
-        for (const auto& f : app.saveImport.plan.files) names.push_back(f.first);
-        // (the per-pair files are in place, but the save the game loads is data.dat: without it made anew from them the
-        // import isn't in play - its files taken back, said so, and the title not restarted as if it were)
-        if (!foldVitaImport(app, names)) {
-            SDL_Log("Vita import: data.dat couldn't be made from the imported saves; the files it replaced put back");
-            bool restored = !unread;
-            for (const Before& b : before)
-                if (b.had ? !crstorage::replaceFile(b.path, b.text) : !SDL_RemovePath(b.path.c_str()) && SDL_GetPathInfo(b.path.c_str(), nullptr)) {
-                    SDL_Log("Vita import: %s couldn't be put back (%s)", b.path.c_str(), SDL_GetError());
-                    restored = false;
-                }
-            app.saveImport.succeeded = false;
-            app.saveImport.message = restored
-                ? uitext::tr("The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again.")
-                : uitext::tr("The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder.");
-        }
-    }
     if (finished) {
         app.optionsOpen = false;
         app.trackerArmed = false;
@@ -994,7 +965,10 @@ std::vector<OptRow> optionRows(App& app, int page) {
             value(tr("Vita Assets"), shown, [&app](int dir) {
                 if (app.vitaOnly) return; // (it is the whole game here)
                 if (dir == 0 && addOnPick) chooseVitaFolder(app);
-                else app.vitaNone = !app.vitaNone, app.vitaNote.clear(), saveMix(app);
+                else { // (turned only once settings.ini says so: one that can't be written leaves it as it was, said so)
+                    app.vitaNone = !app.vitaNone, app.vitaNote.clear();
+                    if (!saveMix(app)) app.vitaNone = !app.vitaNone, app.vitaNote = "settings.ini couldn't be written - try again";
+                }
             });
             rows.back().enabled = !app.vitaOnly && !app.androidOnly;
             rows.back().hint = app.vitaOnly ? trf("Running from the Vita copy alone: {0}", {app.vitaRoot})
@@ -1011,7 +985,10 @@ std::vector<OptRow> optionRows(App& app, int page) {
             value(tr("Android Assets"), shown, [&app](int dir) {
                 if (app.androidOnly) return; // (it is the whole game here)
                 if (dir == 0 && addOnPick) chooseAndroidFolder(app);
-                else app.androidNone = !app.androidNone, app.androidNote.clear(), saveMix(app);
+                else {
+                    app.androidNone = !app.androidNone, app.androidNote.clear();
+                    if (!saveMix(app)) app.androidNone = !app.androidNone, app.androidNote = "settings.ini couldn't be written - try again";
+                }
             });
             rows.back().enabled = !app.vitaOnly && !app.androidOnly;
             rows.back().hint = app.androidOnly ? trf("Running from the Android release alone: {0}", {app.android.path()})

@@ -360,6 +360,7 @@ uint64_t u64(const uint8_t* p) { return uint64_t(u32(p)) | uint64_t(u32(p + 4)) 
 struct ZipEntry {
     std::string name;
     uint16_t method = 0;
+    uint32_t crc = 0; // (its bytes' CRC-32, as the directory records it)
     uint64_t packed = 0, size = 0, local = 0;
 };
 
@@ -394,7 +395,7 @@ bool zipEntries(std::FILE* f, uint64_t fileSize, std::vector<ZipEntry>& out, std
     for (size_t p = 0, k = 0; k < count; ++k) {
         if (p + 46 > cd.size() || u32(&cd[p]) != 0x02014b50) return fail(error, tr("a broken directory entry"));
         ZipEntry e;
-        e.method = u16(&cd[p + 10]);
+        e.method = u16(&cd[p + 10]), e.crc = u32(&cd[p + 16]);
         e.packed = u32(&cd[p + 20]), e.size = u32(&cd[p + 24]), e.local = u32(&cd[p + 42]);
         const size_t nl = u16(&cd[p + 28]), xl = u16(&cd[p + 30]), cl = u16(&cd[p + 32]);
         if (p + 46 + nl + xl + cl > cd.size()) return fail(error, tr("a broken directory entry"));
@@ -1561,7 +1562,28 @@ std::string bundleOut(const SetupGame& g, const std::string& entry) {
     return std::string(g.package) + "." + n;
 }
 
-// `bundle`'s OBB and APKs unpacked into `dest` (each by its .cr1.part, those there already at their size kept); `made`
+// whether `path` is a plain file of `e`'s bytes - its size and CRC-32 -: one unpacked from it before, kept; not another
+// file of that size under its name (an APK of a bundle unpacked earlier, whose manifest would stand in for this one's).
+// A build without zlib can't tell: unpacked again
+bool holdsEntry(const std::string& path, const ZipEntry& e) {
+    SDL_PathInfo info{};
+    if (e.size == 0 || !SDL_GetPathInfo(path.c_str(), &info) || info.type != SDL_PATHTYPE_FILE || info.size != e.size) return false;
+#if defined(CR_HAVE_ZLIB)
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    std::vector<uint8_t> buf(1 << 16);
+    uLong c = crc32(0L, Z_NULL, 0);
+    uint64_t read = 0;
+    for (size_t n; (n = std::fread(buf.data(), 1, buf.size(), f)) > 0;) c = crc32(c, buf.data(), uInt(n)), read += n;
+    const bool whole = !std::ferror(f) && read == e.size;
+    std::fclose(f);
+    return whole && uint32_t(c) == e.crc;
+#else
+    return false;
+#endif
+}
+
+// `bundle`'s OBB and APKs unpacked into `dest` (each by its .cr1.part, those there already with its bytes kept); `made`
 // what was written. A .zip without the game's OBB isn't one (not any zip lying there). One found dropped in (`dropped`,
 // installDroppedAndroid's) is unpacked only when shown to be the game's (gameBundle: `other` then - nothing written).
 // One picked (the setup's, --prepare --game=) without the game's OBB nor shown to be the game's by its names: unpacked,
@@ -1594,7 +1616,7 @@ bool unbundleAndroid(const SetupGame& g, const std::string& bundle, const std::s
     uint64_t total = 0, done = 0;
     std::vector<ZipEntry> todo;
     for (const ZipEntry& e : parts)
-        if (fileBytes(dest + bundleOut(g, e.name)) != e.size || e.size == 0) todo.push_back(e), total += e.size; // (unpacked before: kept)
+        if (!holdsEntry(dest + bundleOut(g, e.name), e)) todo.push_back(e), total += e.size; // (unpacked before: kept)
     bool ok = true;
     for (const ZipEntry& e : todo) {
         const std::string to = dest + bundleOut(g, e.name), part = partOf(to);

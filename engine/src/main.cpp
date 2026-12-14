@@ -1095,24 +1095,6 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
     if (const char* hm = SDL_getenv("CR_HD_MODELS")) app->modelsDir = hm;
     else app->modelsDir = cr::modelsFolder("hd");
     if (!app->modelsDir.empty() && app->modelsDir.back() != '/') app->modelsDir += '/';
-    // an import of Vita saves the app was stopped in (Options' Import): finished from its stage before any save is read -
-    // or, if it can't be, left as it is (its backup holds the previous saves). One left half done - some of its saves in
-    // place, the others the previous ones - is told to the player too, once the text is in their language (below); one
-    // finished has data.dat made from it once the item table is read (foldResumedVitaImport, below)
-    const vitaimport::Resumed resumed = vitaimport::resume(app->saveDirOverride.empty() ? cr::saveDir() : app->saveDirOverride);
-    switch (resumed.outcome) {
-    case vitaimport::Resumed::Finished: SDL_Log("vita import: an interrupted import finished: %s", resumed.detail.c_str()); break;
-    case vitaimport::Resumed::Partial:
-        SDL_Log("vita import: an interrupted import can't be finished now, %zu of its files in place; its marker, stage and backup "
-                "kept: %s", resumed.placed, resumed.detail.c_str());
-        break;
-    case vitaimport::Resumed::Failed:
-        SDL_Log("vita import: an interrupted import can't be finished now, none of its files in place; its marker, stage and "
-                "backup kept: %s", resumed.detail.c_str());
-        break;
-    case vitaimport::Resumed::MarkerLeft: SDL_Log("vita import: an interrupted import finished, but %s", resumed.detail.c_str()); break;
-    case vitaimport::Resumed::None: break;
-    }
     const bool quietStart = [&] { // (a capture's, a test's, a tool's run: logged, no window)
         for (int i = 1; i < argc; ++i)
             for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models"})
@@ -1120,13 +1102,6 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         return false;
     }();
     startUiText(*app); // (the setup's dialogs in the player's language)
-    if (resumed.outcome == vitaimport::Resumed::Partial) { // (before the title: its slots are a mix of the import's and the previous saves)
-        const std::string told =
-            std::string(tr("An import of Vita saves was cut short and could only be partly finished: some saves are the imported "
-                           "ones, the others are still the ones from before. The game tries to finish it at the next start.")) +
-            (resumed.backup.empty() ? std::string() : "\n\n" + trf("The saves from before the import are in\n{0}", {resumed.backup}));
-        if (!quietStart) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chaos Rings", told.c_str(), nullptr);
-    }
     if (app->dataDir.empty()) {
         const std::vector<std::string> g = cr::gameFolders();
         // The first start without a copy: where is it? (platform/setup.hpp - what's chosen copied into
@@ -1398,9 +1373,46 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         }
     }
     if (!app->itemTable.load(app->dataDir)) SDL_Log("no item table in sys.evt: shops unavailable");
-    // (the import finished above: data.dat made from its saves - the per-pair files alone aren't what the game loads)
-    if (const std::string told = foldResumedVitaImport(*app, resumed); !told.empty() && !quietStart)
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chaos Rings", told.c_str(), nullptr);
+    // an import of Vita saves the app was stopped in (Options' Import): finished from its stage before any save is read,
+    // data.dat made from it (commitVitaImport: the item table read for that) under its lock, its marker kept until that's
+    // done - or, if it can't be finished, left as it is (its backup holds the previous saves). One left half done - some of
+    // its saves in place, the others the previous ones -, one taken back, and the converter's cut short are told the player
+    const vitaimport::Resumed resumed = vitaimport::resume(
+        app->saveDirOverride.empty() ? cr::saveDir() : app->saveDirOverride,
+        [&](const std::vector<std::string>& files, bool savedSince) { return commitVitaImport(*app, files, savedSince); });
+    std::string told;
+    switch (resumed.outcome) {
+    case vitaimport::Resumed::Finished: SDL_Log("vita import: an interrupted import finished: %s", resumed.detail.c_str()); break;
+    case vitaimport::Resumed::Partial:
+        SDL_Log("vita import: an interrupted import can't be finished now, %zu of its files in place; its marker, stage and backup "
+                "kept: %s", resumed.placed, resumed.detail.c_str());
+        told = tr("An import of Vita saves was cut short and could only be partly finished: some saves are the imported "
+                  "ones, the others are still the ones from before. The game tries to finish it at the next start.");
+        break;
+    case vitaimport::Resumed::Failed:
+        SDL_Log("vita import: an interrupted import can't be finished now, none of its files in place; its marker, stage and "
+                "backup kept: %s", resumed.detail.c_str());
+        break;
+    case vitaimport::Resumed::MarkerLeft: SDL_Log("vita import: an interrupted import finished, but %s", resumed.detail.c_str()); break;
+    case vitaimport::Resumed::Unknown: // (never replayed: how many of its files are in place isn't known - the player's to put right)
+        SDL_Log("vita import: an import this game doesn't finish (the converter's) was cut short; how many of its files are in "
+                "place isn't known; left as it is: %s", resumed.detail.c_str());
+        told = tr("An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the "
+                  "imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then "
+                  "delete .vita-import-pending.json from the save folder.");
+        break;
+    case vitaimport::Resumed::Undone:
+        SDL_Log("vita import: an interrupted import was taken back (%s): %s", resumed.restored ? "every file" : "NOT every file",
+                resumed.detail.c_str());
+        told = resumed.restored ? resumed.detail
+                                : std::string(tr("The game's save couldn't be made from the Vita saves, and the files they replaced "
+                                                 "couldn't all be put back: copies of them are in a vita-backup folder in the save folder."));
+        break;
+    case vitaimport::Resumed::None: break;
+    }
+    if (!told.empty() && !resumed.backup.empty() && resumed.outcome != vitaimport::Resumed::Undone)
+        told += "\n\n" + trf("The saves from before the import are in\n{0}", {resumed.backup});
+    if (!told.empty() && !quietStart) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chaos Rings", told.c_str(), nullptr);
     for (int i = 1; i + 1 < argc; ++i)
         if (SDL_strcmp(argv[i], "--frames") == 0) app->captureFrames = SDL_atoi(argv[i + 1]);
         else if (SDL_strcmp(argv[i], "--settle-fps") == 0) app->captureSettleFps = std::clamp(SDL_atoi(argv[i + 1]), 0, 1000);

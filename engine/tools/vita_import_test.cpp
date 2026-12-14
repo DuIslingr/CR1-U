@@ -76,11 +76,15 @@ Plan interruptedPlan() {
     p.files = {{"save1.txt", "new 1"}, {"save2.txt", "new 2"}, {"save3.txt", "new 3"}, {"vita-slot1.json", "{\"new\":1}"}};
     return p;
 }
+// (stopAfter 0: every file in place, stopped in the game's step - the marker still there. data.txt watched)
 int interruptedChild(const std::string &dest, int stopAfter) {
-    install(interruptedPlan(), dest, [&](size_t placed) {
-        if (int(placed) == stopAfter)
-            std::_Exit(7);
-    });
+    install(
+        interruptedPlan(), dest,
+        [&](size_t placed) {
+            if (int(placed) == stopAfter)
+                std::_Exit(7);
+        },
+        nullptr, [](const std::vector<std::string> &, bool) -> std::string { std::_Exit(7); }, {"data.txt"});
     return 0;
 }
 // the child run with its arguments as they are - no shell between: a path holding $, %, ` or quotes reaches it whole -;
@@ -264,9 +268,19 @@ int main(int argc, char **argv) {
             fs::create_directory(tool);
             write(tool / "save1.txt", "old");
             write(tool / kPending, "{\"backup\": null, \"outputs\": [\"save1.txt\"]}\n");
-            check(resume(tool.u8string()).outcome == Resumed::Failed && fs::exists(tool / kPending) &&
-                      content(tool / "save1.txt") == "old",
-                  "The desktop tool's marker was acted on");
+            const Resumed unknown = resume(tool.u8string());
+            check(unknown.outcome == Resumed::Unknown && fs::exists(tool / kPending) && content(tool / "save1.txt") == "old",
+                  "The desktop tool's marker was acted on, or told as none of its files in place");
+            // (no import begins over it - nor over one of the game's that a start couldn't finish)
+            rejects([&] { install(interruptedPlan(), tool.u8string()); });
+            check(content(tool / "save1.txt") == "old" && content(tool / kPending).find("outputs") != std::string::npos &&
+                      only(tool, ".vita-import-").empty(),
+                  "An import began over an earlier one's marker");
+            write(tool / kPending, "{\"backup\": \"/elsewhere/vita-backup-1\"}\n");
+            check(resume(tool.u8string()).backup == "/elsewhere/vita-backup-1", "The desktop tool's backup not named");
+            write(tool / kPending, "not json");
+            check(resume(tool.u8string()).outcome == Resumed::Unknown && fs::exists(tool / kPending),
+                  "A marker that can't be read told as none of its files in place");
         }
         {
             auto stopped = [&](const char *name) { // (an import stopped after its first file, save1.txt)
@@ -324,6 +338,64 @@ int main(int argc, char **argv) {
                       "A read-only stage's import not finished once it could be");
             }
 #endif
+        }
+        {
+            // the game's step (Commit): run with every file in place, the marker still there - an import stopped in it is
+            // done at the next start (the step run again, told whether a watched file changed since) -; refused, the
+            // import taken back (the backup's copies put back, those it added removed), the marker and the stage gone
+            std::vector<std::string> got;
+            bool since = true;
+            const Commit accept = [&](const std::vector<std::string> &files, bool savedSince) {
+                got = files, since = savedSince;
+                return std::string();
+            };
+            const Commit refuse = [](const std::vector<std::string> &, bool) { return std::string("refused"); };
+            auto inCommit = [&](const char *name, bool data) { // (an import stopped in its step; data.txt there or not)
+                const fs::path cut = root / name;
+                fs::create_directory(cut);
+                for (const char *n : {"save1.txt", "save2.txt"})
+                    write(cut / n, std::string("old ") + n);
+                if (data)
+                    write(cut / "data.txt", "v1");
+                check(installStopped(argv[0], cut, 0) == 7, "The import didn't stop in its step");
+                check(fs::exists(cut / kPending) && content(cut / "save3.txt") == "new 3", "Stopped in its step: the marker gone, or files not in place");
+                return cut;
+            };
+            const fs::path again = inCommit("commit-stopped", true);
+            check(resume(again.u8string(), accept).outcome == Resumed::Finished && got.size() == 4 && !since &&
+                      !fs::exists(again / kPending) && only(again, ".vita-import-").empty(),
+                  "An import stopped in its step not done at the next start");
+            const fs::path changed = inCommit("commit-saved-since", true);
+            write(changed / "data.txt", "v2");
+            check(resume(changed.u8string(), accept).outcome == Resumed::Finished && since, "A watched file changed not told");
+            const fs::path appeared = inCommit("commit-appeared", false);
+            write(appeared / "data.txt", "v1");
+            check(resume(appeared.u8string(), accept).outcome == Resumed::Finished && since, "A watched file made since not told");
+            const fs::path back = inCommit("commit-refused", false);
+            const fs::path backup = only(back, "vita-backup-");
+            const Resumed undone = resume(back.u8string(), refuse);
+            check(undone.outcome == Resumed::Undone && undone.restored && undone.detail == "refused" &&
+                      content(back / "save1.txt") == "old save1.txt" && content(back / "save2.txt") == "old save2.txt" &&
+                      !fs::exists(back / "save3.txt") && !fs::exists(back / "vita-slot1.json") && !fs::exists(back / kPending) &&
+                      only(back, ".vita-import-").empty() && content(backup / "save1.txt") == "old save1.txt",
+                  "A refused import not taken back whole");
+            // (a replaced file whose backup copy is gone: left as it is, never removed - the take-back told as not whole)
+            const fs::path lost = inCommit("commit-refused-no-copy", false);
+            fs::remove(only(lost, "vita-backup-") / "save2.txt");
+            const Resumed partly = resume(lost.u8string(), refuse);
+            check(partly.outcome == Resumed::Undone && !partly.restored && content(lost / "save2.txt") == "new 2" &&
+                      content(lost / "save1.txt") == "old save1.txt" && !fs::exists(lost / "save3.txt"),
+                  "A slot whose backup copy is gone removed, or the take-back called whole");
+            // install's own: refused, taken back - the previous saves in place, no marker
+            const fs::path direct = root / "commit-refused-install";
+            fs::create_directory(direct);
+            write(direct / "save1.txt", "old");
+            rejects([&] { install(interruptedPlan(), direct.u8string(), {}, nullptr, refuse); });
+            check(content(direct / "save1.txt") == "old" && !fs::exists(direct / "save2.txt") && !fs::exists(direct / kPending),
+                  "A refused import's files left in place");
+            check(install(interruptedPlan(), direct.u8string(), {}, nullptr, accept).size() > 0 && got.size() == 4 &&
+                      content(direct / "save1.txt") == "new 1" && !fs::exists(direct / kPending),
+                  "An accepted import not in place");
         }
         std::cout << "interrupted import: finished at the next start, refused from a bad stage passed\n";
         Bytes corrupt = read(root / "PCSG00497/SAVEDATA0001.bin");

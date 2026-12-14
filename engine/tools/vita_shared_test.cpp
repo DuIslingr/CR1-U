@@ -511,6 +511,23 @@ int main() {
                   !has(shared + "android/.cr1.replacing") &&
                   !has(shared + "android/.cr1.unpack"),
               "another game's base.apk taken out again, the one there before put back");
+        // (a CR1 APK of the same size unpacked there before, under the name the picked one's goes to: not taken for it -
+        // the pick's own APK unpacked and checked, refused, the one there before put back)
+        const std::string cached = (root / "picked-cached").u8string() + "/", lookalike = (root / "pick-lookalike").u8string() + "/";
+        const std::string other = apkOf("com.square_enix.chaosringz.googleplay");
+        check(other.size() == apk.size(), "the look-alike APK's size");
+        write(cached + "android/" + obb, "OBB"), write(cached + "android/com.square_enix.chaosrings.googleplay.base.apk", apk);
+        write(lookalike + "cr1.apks", zipOf({{"base.apk", other}}));
+        out = {};
+        check(!cr::importCopy(g, lookalike, cached, out, why, notACopy, {}), "a picked bundle checked by an earlier unpack's APK of its size");
+        check(text(cached + "android/com.square_enix.chaosrings.googleplay.base.apk") == apk && !has(cached + "android/.cr1.replacing"),
+              "the APK there before not put back");
+        // (the same bytes unpacked before: kept, the pick put in)
+        write(lookalike + "cr1.apks", zipOf({{"base.apk", apk}}));
+        out = {};
+        check(cr::importCopy(g, lookalike, cached, out, why, notACopy, {}) &&
+                  text(cached + "android/com.square_enix.chaosrings.googleplay.base.apk") == apk,
+              "a picked bundle whose APK is unpacked there already not put in");
         g.androidOk = [](const std::string&) { return false; }, g.obbHint = "";
     }
     fs::remove_all(root, ec);

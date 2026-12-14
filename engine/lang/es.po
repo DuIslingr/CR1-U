@@ -60,17 +60,11 @@ msgstr "{0} (traducción de fans)"
 msgid "{0} (patched over English)"
 msgstr "{0} (parcheado sobre el inglés)"
 
-#: src/app/menus.cpp src/app/scene_fx.cpp
+#: src/app/menus.cpp
 msgid ""
 "The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
 msgstr ""
 "Las partidas de Vita se copiaron, pero no se pudo crear con ellas la partida del juego. Se sigue usando tu partida anterior; vuelve a intentar la importación."
-
-#: src/app/menus.cpp src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr ""
-"No se pudo crear la partida a partir de las partidas de Vita, y no se pudieron restaurar todos los archivos que reemplazaron: hay copias en la carpeta vita-backup de la carpeta de partidas."
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -583,6 +577,18 @@ msgid ""
 "An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
 "Una importación de partidas de Vita se interrumpió y solo se pudo completar en parte: algunas partidas son las importadas y las demás siguen siendo las de antes. El juego intentará completarla en el próximo inicio."
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder."
+msgstr ""
+"Una importación de partidas de Vita con el conversor (tools/import_vita_save.py) se interrumpió: puede que algunas partidas sean las importadas y otras las de antes. Restaura las partidas de su carpeta de copia de seguridad si creó una y luego borra .vita-import-pending.json de la carpeta de partidas."
+
+#: src/main.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"No se pudo crear la partida a partir de las partidas de Vita, y no se pudieron restaurar todos los archivos que reemplazaron: hay copias en la carpeta vita-backup de la carpeta de partidas."
 
 #: src/main.cpp
 msgid ""

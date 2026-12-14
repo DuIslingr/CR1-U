@@ -60,17 +60,11 @@ msgstr "{0} (Fan-Übersetzung)"
 msgid "{0} (patched over English)"
 msgstr "{0} (über Englisch gepatcht)"
 
-#: src/app/menus.cpp src/app/scene_fx.cpp
+#: src/app/menus.cpp
 msgid ""
 "The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
 msgstr ""
 "Die Vita-Spielstände wurden kopiert, aber der Spielstand des Spiels konnte nicht daraus erstellt werden. Dein bisheriger Spielstand wird weiter verwendet; versuche den Import erneut."
-
-#: src/app/menus.cpp src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr ""
-"Aus den Vita-Spielständen konnte kein Spielstand erstellt werden, und die ersetzten Dateien konnten nicht alle zurückgelegt werden: Kopien davon liegen im Ordner vita-backup im Speicherordner."
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -583,6 +577,18 @@ msgid ""
 "An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
 "Ein Import von Vita-Spielständen wurde unterbrochen und konnte nur teilweise abgeschlossen werden: Einige Spielstände sind die importierten, die anderen noch die bisherigen. Das Spiel versucht beim nächsten Start, ihn abzuschließen."
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder."
+msgstr ""
+"Ein Import von Vita-Spielständen durch den Konverter (tools/import_vita_save.py) wurde unterbrochen: Einige Spielstände sind womöglich die importierten, andere die bisherigen. Lege die Spielstände aus seinem Sicherungsordner zurück, falls er einen angelegt hat, und lösche dann .vita-import-pending.json aus dem Speicherordner."
+
+#: src/main.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"Aus den Vita-Spielständen konnte kein Spielstand erstellt werden, und die ersetzten Dateien konnten nicht alle zurückgelegt werden: Kopien davon liegen im Ordner vita-backup im Speicherordner."
 
 #: src/main.cpp
 msgid ""

@@ -22,6 +22,9 @@ struct Session {
     std::string game, message;
     bool succeeded = false;
     int focus = 1;
+    // (the game's step once the files are in place - CR1: data.dat made from them -, and the files it looks at: install's)
+    Commit commit;
+    std::vector<std::string> watch;
     bool active() const { return state != Idle; }
     void cancel() {
         choice.reset();
@@ -99,7 +102,7 @@ struct Session {
             }
             try {
                 std::string leftover;
-                const std::string backup = install(plan, profile, {}, &leftover);
+                const std::string backup = install(plan, profile, {}, &leftover, commit, watch);
                 if (!leftover.empty()) // (imported: the next start removes the marker once it finds every file in place)
                     SDL_Log("vita import: %s", leftover.c_str());
                 succeeded = true;

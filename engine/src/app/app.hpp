@@ -1638,7 +1638,7 @@ char* loadSettingsFile(size_t* size); // settings.ini with --set's settings in i
 void loadMix(App& app);
 bool seenFlag(const App& app, int f);
 void markSeen(App& app, int f);
-void saveMix(const App& app);
+bool saveMix(const App& app); // (false: settings.ini couldn't be written - logged)
 std::string settingsText(const App& app);
 
 // scene_fx.cpp
@@ -1748,7 +1748,7 @@ std::string dataPath(const App& app);
 bool readData(const App& app, cr::SaveData& d);
 bool saveGame(App& app, bool perfect = false);
 bool foldVitaImport(App& app, const std::vector<std::string>& files);
-std::string foldResumedVitaImport(App& app, const vitaimport::Resumed& r);
+std::string commitVitaImport(App& app, const std::vector<std::string>& files, bool savedSince);
 int currentPair(const App& app);
 std::vector<int> savePlates(const App& app);
 void openSaveScreen(App& app, bool load);

@@ -80,6 +80,7 @@ void changeRoute(GameState& g, const ItemTable* t, int r);
 // place in play over d's; shared items at the larger count; opened boxes together
 void foldPairSave(SaveData& d, const SaveData& s, const ItemTable* t);
 
+std::string saveText(const SaveData& s); // (what writeSave writes: the same state, the same text)
 bool writeSave(const std::string& path, const SaveData& s);
 bool readSave(const std::string& path, SaveData& s, std::string* error = nullptr);
 

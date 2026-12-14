@@ -60,17 +60,11 @@ msgstr "{0} (팬 번역)"
 msgid "{0} (patched over English)"
 msgstr "{0} (영어 위에 패치)"
 
-#: src/app/menus.cpp src/app/scene_fx.cpp
+#: src/app/menus.cpp
 msgid ""
 "The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
 msgstr ""
 "Vita 세이브 파일은 복사되었지만 게임 세이브를 만들 수 없었습니다. 이전 세이브가 계속 사용됩니다. 가져오기를 다시 시도하세요."
-
-#: src/app/menus.cpp src/app/scene_fx.cpp
-msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
-msgstr ""
-"Vita 세이브로 게임 세이브를 만들 수 없었고, 교체된 파일을 모두 되돌리지 못했습니다. 그 사본은 세이브 폴더의 vita-backup 폴더에 있습니다."
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -559,6 +553,18 @@ msgid ""
 "An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
 "Vita 세이브 가져오기가 중단되어 일부만 완료되었습니다. 일부 세이브는 가져온 것이고, 나머지는 이전 세이브 그대로입니다. 다음 실행 시 완료를 다시 시도합니다."
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder."
+msgstr ""
+"변환 도구(tools/import_vita_save.py)로 진행하던 Vita 세이브 가져오기가 중단되었습니다. 일부 세이브는 가져온 것이고 나머지는 이전 것일 수 있습니다. 백업 폴더가 만들어졌다면 그 안의 세이브를 되돌려 놓은 뒤, 세이브 폴더에서 .vita-import-pending.json 을 삭제하세요."
+
+#: src/main.cpp
+msgid ""
+"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+msgstr ""
+"Vita 세이브로 게임 세이브를 만들 수 없었고, 교체된 파일을 모두 되돌리지 못했습니다. 그 사본은 세이브 폴더의 vita-backup 폴더에 있습니다."
 
 #: src/main.cpp
 msgid ""

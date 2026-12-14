@@ -14,6 +14,7 @@
 #include <functional>
 #include <iomanip>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -910,13 +911,15 @@ inline void write(const fs::path &p, const std::string &s) {
         throw Error("Cannot write imported saves.");
 }
 // An import under way (tools/import_vita_save.py's name and record - "backup", "outputs" -): put in place
-// whole before the first save is replaced, removed once every one is. The native installer's also names
-// its stage ("stage") and each staged file's size and CRC-32 ("files"): a start that finds it finishes
-// the import from there (resume). Its folders are named as they lie beside it, in the profile folder
+// whole before the first save is replaced, removed once every one is - the game's import: once the game has made it its
+// own too (Commit: CR1's data.dat made from it), or taken it back. The native installer's also names its stage ("stage"),
+// each staged file's size, CRC-32 and whether it replaced a save ("files"), and the game's own files as they were when it
+// began ("watch"): a start that finds it finishes the import from there (resume). Its folders are named as they lie
+// beside it, in the profile folder. While one is there no other import begins in the profile
 inline constexpr const char kPending[] = ".vita-import-pending.json";
 // The profile's import lock, beside the marker: one import or recovery in a profile at a time - the game's (install,
-// resume) and tools/import_vita_save.py's -, held from before the marker is looked at until the files are in place and
-// the marker is gone. The system lets go of it when the run ends, however it ends; the file stays (`busy`: another run
+// resume) and tools/import_vita_save.py's -, held from before the marker is looked at until the files are in place, the game's
+// step done and the marker gone. The system lets go of it when the run ends, however it ends; the file stays (`busy`: another run
 // holds it - not when the file can't be made). POSIX: flock LOCK_EX | LOCK_NB; Windows: its first byte, _locking
 // _LK_NBLCK (the tool's msvcrt.locking)
 inline constexpr const char kLock[] = ".vita-import.lock";
@@ -975,26 +978,74 @@ inline std::string jsonString(const std::string &s) {
     }
     return o + '"';
 }
+// A file's state as the marker records it: its size and CRC-32
+inline std::string fileRecord(const std::string &data) {
+    return "{\"size\": " + std::to_string(data.size()) + ", \"crc32\": " + std::to_string(crc32Of(data)) + "}";
+}
+// `replaced`: the files the import puts over a save there before it (each one's copy in `backup`); `watch`: files of the
+// game's own save the import doesn't write, each as it was when the import began (std::nullopt: none there)
 inline std::string pendingRecord(const std::string &stage, const std::string &backup,
-                                 const std::map<std::string, std::string> &files) {
-    std::string outputs, sums;
+                                 const std::map<std::string, std::string> &files, const std::set<std::string> &replaced = {},
+                                 const std::map<std::string, std::optional<std::string>> &watch = {}) {
+    std::string outputs, sums, watched;
     for (const auto &[name, data] : files) {
         outputs += (outputs.empty() ? "\n    " : ",\n    ") + jsonString(name);
-        sums += (sums.empty() ? "\n    " : ",\n    ") + jsonString(name) + ": {\"size\": " + std::to_string(data.size()) +
-                ", \"crc32\": " + std::to_string(crc32Of(data)) + "}";
+        std::string r = fileRecord(data);
+        r.insert(r.size() - 1, std::string(", \"replaced\": ") + (replaced.count(name) ? "true" : "false"));
+        sums += (sums.empty() ? "\n    " : ",\n    ") + jsonString(name) + ": " + r;
     }
+    for (const auto &[name, data] : watch)
+        watched += (watched.empty() ? "\n    " : ",\n    ") + jsonString(name) + ": " + (data ? fileRecord(*data) : "null");
     return "{\n  \"backup\": " + (backup.empty() ? std::string("null") : jsonString(backup)) + ",\n  \"outputs\": [" +
-           outputs + "\n  ],\n  \"stage\": " + jsonString(stage) + ",\n  \"files\": {" + sums + "\n  }\n}\n";
+           outputs + "\n  ],\n  \"stage\": " + jsonString(stage) + ",\n  \"files\": {" + sums + "\n  },\n  \"watch\": {" +
+           watched + "\n  }\n}\n";
 }
 // (one name in the profile folder: no folder above or below it)
 inline bool plainName(const std::string &name, const char *prefix = "") {
     return !name.empty() && name != "." && name != ".." && name.compare(0, std::strlen(prefix), prefix) == 0 &&
            name.find_first_of("/\\:") == std::string::npos && fs::u8path(name).filename().u8string() == name;
 }
+// The import's `names` taken back, each on its own (one failing doesn't stop the others): one it put over a save
+// (`replaced`) gets the backup's copy back - copied into the stage first, then renamed over: a copy failing halfway leaves
+// the live file as it is, not half a save -, one it added is removed. A replaced one whose copy can't be read (no backup,
+// one gone or unreadable) is left as it is - never removed. false: not every one taken back (the backup stays either way)
+inline bool takeBack(const fs::path &dest, const fs::path &stage, const fs::path &backup,
+                     const std::vector<std::string> &names, const std::set<std::string> &replaced) {
+    bool restored = true;
+    for (const auto &name : names)
+        try {
+            const auto target = dest / fs::u8path(name);
+            if (replaced.count(name)) {
+                if (backup.empty())
+                    throw Error("No backup.");
+                const auto temporary = stage / fs::u8path(".restore-" + name);
+                try {
+                    fs::copy_file(backup / fs::u8path(name), temporary, fs::copy_options::overwrite_existing);
+                    fs::rename(temporary, target);
+                } catch (...) {
+                    std::error_code ignored;
+                    fs::remove(temporary, ignored);
+                    throw;
+                }
+            } else
+                fs::remove(target);
+        } catch (...) {
+            restored = false;
+        }
+    return restored;
+}
+// The game's step that makes an import its own once every file of it is in place (CR1: data.dat made from them) - run
+// under the profile's lock, the marker still there, so an import stopped before it is done is done at the next start
+// (resume). `files`: the import's; `savedSince`: a file install was told to watch changed since the import began (the game
+// saved since - or this step was done before, the start stopped before the marker went). "" done, else what to tell the
+// player: the import is taken back
+using Commit = std::function<std::string(const std::vector<std::string> &files, bool savedSince)>;
 // `placed`: told after each file is put in place (how many so far) - a test's stop there. `leftover`: set when every
-// file is in place but the marker couldn't be removed (the import done; the next start finds them all in place)
+// file is in place but the marker couldn't be removed (the import done; the next start finds them all in place).
+// `commit`: the game's step (above), the import taken back if it refuses; `watch`: the files it looks at, recorded
 inline std::string install(const Plan &plan, const std::string &destination,
-                           const std::function<void(size_t)> &placed = {}, std::string *leftover = nullptr) {
+                           const std::function<void(size_t)> &placed = {}, std::string *leftover = nullptr,
+                           const Commit &commit = {}, const std::vector<std::string> &watch = {}) {
     if (plan.files.empty())
         throw Error("No saves prepared.");
     const fs::path dest = fs::u8path(destination);
@@ -1005,6 +1056,24 @@ inline std::string install(const Plan &plan, const std::string &destination,
         throw Error(lock.busy ? "Another import into this profile is running." : "Cannot write imported saves.");
     const fs::path stage = dest / (".vita-import-" + unique()), backup = dest / ("vita-backup-" + unique()),
                    pending = dest / kPending;
+    // (an earlier import a start couldn't finish - or the converter's, cut short -: its marker is all that finishes or
+    // tells it, never replaced by this one's)
+    std::error_code there; // (not_found alone is none there - one that can't be looked at is taken as there)
+    if (fs::symlink_status(pending, there).type() != fs::file_type::not_found)
+        throw Error("An earlier import into this profile didn't finish: start the game again to finish it, or put back the "
+                    "saves from its vita-backup folder and delete " + pending.u8string() + ".");
+    std::map<std::string, std::optional<std::string>> watched;
+    for (const auto &name : watch) {
+        if (!plainName(name) || plan.files.count(name) || name == kPending || name == kLock)
+            throw Error("Invalid output filename.");
+        std::error_code e;
+        if (fs::symlink_status(dest / fs::u8path(name), e).type() == fs::file_type::not_found)
+            watched[name] = std::nullopt;
+        else {
+            const Bytes b = read(dest / fs::u8path(name));
+            watched[name] = std::string(b.begin(), b.end());
+        }
+    }
     fs::create_directory(stage);
     std::set<std::string> existing;
     std::vector<std::string> written;
@@ -1022,11 +1091,10 @@ inline std::string install(const Plan &plan, const std::string &destination,
             for (const auto &name : existing)
                 fs::copy_file(dest / fs::u8path(name), backup / fs::u8path(name));
         }
-        // (the marker, every file staged and backed up: written whole in the stage, then put in place - over
-        // one an earlier import left that its start couldn't finish: that one's backup and stage stay)
+        // (the marker, every file staged and backed up: written whole in the stage, then put in place)
         write(stage / kPending, pendingRecord(stage.filename().u8string(),
                                               existing.empty() ? std::string() : backup.filename().u8string(),
-                                              plan.files));
+                                              plan.files, existing, watched));
         fs::rename(stage / kPending, pending);
         marked = true;
         for (const auto &[name, data] : plan.files) {
@@ -1036,6 +1104,10 @@ inline std::string install(const Plan &plan, const std::string &destination,
             fs::rename(stage / fs::u8path(name), target); // (over the live file in one step: no moment it is missing)
             if (placed)
                 placed(written.size());
+        }
+        if (commit) { // (every file in place, the marker still there: the game's step - one it refuses taken back below)
+            if (const std::string why = commit(written, false); !why.empty())
+                throw Error(why);
         }
         // (every file in place: the import done whatever of this fails - a marker left is finished at the
         // next start, its files all found in place; told, and its stage kept with it)
@@ -1047,28 +1119,7 @@ inline std::string install(const Plan &plan, const std::string &destination,
             fs::remove_all(stage, ignored);
         return existing.empty() ? std::string() : backup.u8string();
     } catch (...) {
-        bool restored = true;
-        for (const auto &name : written)
-            try {
-                auto target = dest / fs::u8path(name);
-                if (existing.count(name)) {
-                    // (copied into the import's own staging folder - same disk, nothing of the player's there -,
-                    // then renamed over: a copy failing halfway leaves the live file as it was, not half a save;
-                    // the backup stays either way)
-                    const auto temporary = stage / fs::u8path(".restore-" + name);
-                    try {
-                        fs::copy_file(backup / fs::u8path(name), temporary, fs::copy_options::overwrite_existing);
-                        fs::rename(temporary, target);
-                    } catch (...) {
-                        std::error_code ignored;
-                        fs::remove(temporary, ignored);
-                        throw;
-                    }
-                } else
-                    fs::remove(target);
-            } catch (...) {
-                restored = false;
-            }
+        const bool restored = takeBack(dest, stage, existing.empty() ? fs::path() : backup, written, existing);
         std::error_code ignored;
         if (restored) { // (not all put back: the marker and the stage stay for the next start, the backup kept)
             if (marked)
@@ -1085,23 +1136,29 @@ struct Resumed {
     enum Outcome {
         None,
         Finished,
-        Partial,   // (not finished, some of its files in place - `placed` -, the rest the previous saves as they were)
-        Failed,    // (not finished, none of its files in place)
-        MarkerLeft // (every file in place, the marker couldn't be removed: the stage kept with it)
+        Partial,    // (not finished, some of its files in place - `placed` -, the rest the previous saves as they were)
+        Failed,     // (not finished, none of its files in place)
+        MarkerLeft, // (every file in place, the marker couldn't be removed: the stage kept with it)
+        Unknown,    // (a marker this game doesn't finish - the converter's, one that can't be read -: how many of its files
+                    // are in place isn't known; left as it is for the player to put right - `backup` the one it names)
+        Undone      // (every file in place, but the game's step (Commit) refused it - `detail` what it said -: taken back,
+                    // the marker and the stage removed; `restored` false: not every file could be)
     } outcome = None;
     std::string detail; // (Partial, Failed: why. Nothing unchecked was put in place; the marker, the stage and the backup stay)
     size_t placed = 0;
     std::string backup; // (the previous saves' folder, the marker's; "" if it names none)
-    std::vector<std::string> files; // (Finished, MarkerLeft: the import's files, every one in place - CR1's data.dat is made from them)
+    std::vector<std::string> files; // (Finished, MarkerLeft, Undone: the import's files)
+    bool restored = true;
 };
 // At the start, before the profile is read: an import cut short (its marker in `destination`) finished
 // from its stage, under the profile's import lock - every staged file checked against the marker's size and CRC-32
 // first, those already in place too, and each slot it goes into checked to be as the import found it (the backup's
 // copy, or none: not a save made since - after a start that couldn't finish it -, which it would replace); then the
-// rest put in place, each in one step over the slot, and the marker and the stage removed. The backup is never
-// touched. One that can't be finished (the desktop tool's - no stage named -, a staged file missing or not the one
-// recorded, a slot saved since) is left as it is
-inline Resumed resume(const std::string &destination) {
+// rest put in place, each in one step over the slot, the game's step run (`commit`, under the lock still: refused, the
+// import taken back), and the marker and the stage removed. The backup is never touched. One that can't be finished (a
+// staged file missing or not the one recorded, a slot saved since) is left as it is; the converter's - no stage named -
+// is never acted on
+inline Resumed resume(const std::string &destination, const Commit &commit = {}) {
     const fs::path dest = fs::u8path(destination), pending = dest / kPending;
     std::error_code ec;
     if (fs::symlink_status(pending, ec).type() == fs::file_type::not_found)
@@ -1125,20 +1182,26 @@ inline Resumed resume(const std::string &destination) {
     };
     try {
         if (ec || !fs::is_regular_file(marker))
-            return failed(pending.u8string() + " is not a file");
+            return {Resumed::Unknown, pending.u8string() + " is not a file", 0, {}, {}};
         Json record;
         try {
             const Bytes text = read(pending);
             record = JsonParser(std::string(text.begin(), text.end())).parse();
         } catch (const std::exception &e) {
-            return failed(pending.u8string() + ": " + e.what());
+            return {Resumed::Unknown, pending.u8string() + ": " + e.what(), 0, {}, {}};
         }
         if (record["backup"].kind == Json::String && plainName(record["backup"].s(), "vita-backup-"))
             backupName = record["backup"].s();
         const Json &files = record["files"];
         if (record["stage"].kind != Json::String || !plainName(record["stage"].s(), ".vita-import-") ||
-            files.kind != Json::Object || files.object.empty())
-            return failed(pending.u8string() + " names no stage to finish from");
+            files.kind != Json::Object || files.object.empty()) {
+            // (the converter's - tools/import_vita_save.py's names no stage: it is never replayed here -, told with its
+            // backup - the converter's names it in full)
+            Resumed r{Resumed::Unknown, pending.u8string() + " names no stage to finish from", 0, {}, {}};
+            if (record["backup"].kind == Json::String)
+                r.backup = backupName.empty() ? record["backup"].s() : (dest / fs::u8path(backupName)).u8string();
+            return r;
+        }
         const fs::path stage = dest / fs::u8path(record["stage"].s());
         auto same = [](const fs::path &p, const Bytes &want) { // (a plain file of these bytes)
             std::error_code e;
@@ -1165,40 +1228,63 @@ inline Resumed resume(const std::string &destination) {
                 return false;
             }
         };
+        // (a file's record: its size and CRC-32, false if not valid - a number JSON holds past 2^53 too, as one below 0)
+        auto recorded = [](const Json &want, int64_t &size, int64_t &sum) {
+            try {
+                size = want["size"].n(-1), sum = want["crc32"].n(-1);
+            } catch (const std::exception &) {
+                return false;
+            }
+            return size >= 0 && sum >= 0 && sum <= int64_t(UINT32_MAX);
+        };
+        auto whole = [](const fs::path &p, int64_t size, int64_t sum) { // (a plain file, the size and the CRC-32 recorded)
+            std::error_code e;
+            if (!fs::is_regular_file(fs::symlink_status(p, e)) || e || fs::file_size(p, e) != uint64_t(size) || e)
+                return false;
+            try {
+                const Bytes b = read(p);
+                return b.size() == uint64_t(size) && crc32Of(std::string(b.begin(), b.end())) == uint32_t(sum);
+            } catch (const std::exception &) {
+                return false;
+            }
+        };
         std::vector<std::string> staged;
+        std::set<std::string> replaced; // (those put over a save: on a take-back, the backup's copy put back)
         std::string problem; // (the first; the rest still looked at, for how many are in place)
         for (const auto &[name, want] : files.object) {
             int64_t size = -1, sum = -1;
-            try {
-                size = want["size"].n(-1), sum = want["crc32"].n(-1);
-            } catch (const std::exception &) { // (a number JSON holds past 2^53: an invalid record, as one below 0)
-            }
-            if (!plainName(name) || name == kPending || name == kLock || size < 0 || sum < 0 || sum > int64_t(UINT32_MAX)) {
+            if (!plainName(name) || name == kPending || name == kLock || !recorded(want, size, sum)) {
                 problem = problem.empty() ? pending.u8string() + ": an invalid file record" : problem;
                 continue;
             }
-            auto whole = [&](const fs::path &p) { // (a plain file, the size and the CRC-32 recorded)
-                std::error_code e;
-                if (!fs::is_regular_file(fs::symlink_status(p, e)) || e || fs::file_size(p, e) != uint64_t(size) || e)
-                    return false;
-                try {
-                    const Bytes b = read(p);
-                    return b.size() == uint64_t(size) && crc32Of(std::string(b.begin(), b.end())) == uint32_t(sum);
-                } catch (const std::exception &) {
-                    return false;
-                }
-            };
+            // (one not recorded either way is taken as replaced: a take-back never removes it)
+            if (want["replaced"].kind != Json::Boolean || want["replaced"].n() != 0)
+                replaced.insert(name);
             const fs::path from = stage / fs::u8path(name);
             std::error_code e;
             const bool inStage = fs::symlink_status(from, e).type() != fs::file_type::not_found;
-            if (!inStage && whole(dest / fs::u8path(name))) // (gone from the stage: put in place before)
+            if (!inStage && whole(dest / fs::u8path(name), size, sum)) // (gone from the stage: put in place before)
                 ++placed;
-            else if (!inStage || !whole(from))
+            else if (!inStage || !whole(from, size, sum))
                 problem = problem.empty() ? name + ": the staged copy is missing or not the one recorded" : problem;
             else if (!unchanged(name))
                 problem = problem.empty() ? name + ": saved since the import began - not replaced" : problem;
             else
                 staged.push_back(name);
+        }
+        // (the files it watches as they were when it began: one changed - or gone, or there now - is told to commit)
+        bool savedSince = false;
+        for (const auto &[name, want] : record["watch"].object) {
+            int64_t size = -1, sum = -1;
+            if (!plainName(name) || files.has(name) || name == kPending || name == kLock ||
+                (want.kind != Json::Null && !recorded(want, size, sum))) {
+                problem = problem.empty() ? pending.u8string() + ": an invalid watched file record" : problem;
+                continue;
+            }
+            const fs::path live = dest / fs::u8path(name);
+            std::error_code e;
+            const bool gone = fs::symlink_status(live, e).type() == fs::file_type::not_found;
+            savedSince = savedSince || (want.kind == Json::Null ? !gone : !whole(live, size, sum));
         }
         if (!problem.empty())
             return failed(problem);
@@ -1214,6 +1300,20 @@ inline Resumed resume(const std::string &destination) {
         for (const auto &file : files.object)
             names.push_back(file.first);
         const std::string backupPath = backupName.empty() ? std::string() : (dest / fs::u8path(backupName)).u8string();
+        if (commit) // (the game's step, the marker still there: stopped in it, the next start runs it again)
+            if (const std::string why = commit(names, savedSince); !why.empty()) {
+                // (refused: every file taken back under the lock still, then the marker and the stage removed - the import
+                // over, the player told. One that can't all be taken back is told so - the backup kept: the marker would
+                // only have the next start call the rest a half-finished import)
+                std::error_code e;
+                fs::create_directories(stage, e);
+                Resumed r{Resumed::Undone, why, placed, backupPath, names};
+                r.restored = takeBack(dest, stage, backupName.empty() ? fs::path() : dest / fs::u8path(backupName), names,
+                                      replaced);
+                fs::remove(pending, e);
+                fs::remove_all(stage, e);
+                return r;
+            }
         fs::remove(pending, ec);
         if (ec) // (the import done; the stage stays with the marker)
             return {Resumed::MarkerLeft,
@@ -1223,7 +1323,7 @@ inline Resumed resume(const std::string &destination) {
         return {Resumed::Finished, std::to_string(files.object.size()) + " file(s), " + std::to_string(staged.size()) +
                                        " put in place now, from " + stage.u8string(),
                 placed, backupPath, names};
-    } catch (const std::exception &e) { // (a record's number past 2^53, a path that can't be made: left as it is)
+    } catch (const std::exception &e) { // (a path that can't be made, the game's step thrown: left as it is)
         return failed(pending.u8string() + ": " + e.what());
     }
 }

@@ -505,6 +505,26 @@ def new_file(path, data):
         raise
 
 
+def rename_new(src, dst):
+    """`src` renamed to `dst` only where nothing is (FileExistsError: something is there): the whole file under that name,
+    or nothing. Windows' rename never replaces; elsewhere the system's rename that doesn't (Linux renameat2
+    RENAME_NOREPLACE, macOS renamex_np RENAME_EXCL). OSError where there is none: nothing made"""
+    if os.name == "nt":
+        os.rename(src, dst)
+        return
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    if hasattr(libc, "renameat2"):
+        result = libc.renameat2(-100, os.fsencode(src), -100, os.fsencode(dst), 1)  # (AT_FDCWD, RENAME_NOREPLACE)
+    elif hasattr(libc, "renamex_np"):
+        result = libc.renamex_np(os.fsencode(src), os.fsencode(dst), 4)  # (RENAME_EXCL)
+    else:
+        raise OSError(errno.ENOSYS, "no rename that never replaces a file here", str(dst))
+    if result != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), str(dst))  # (EEXIST: FileExistsError)
+
+
 LOCK = ".vita-import.lock"  # (the game's own import and its recovery at start take it too: one in a profile at a time)
 
 
@@ -611,11 +631,14 @@ def install_locked(outputs, destination, replace):
                         os.link(src, dst)
                     except FileExistsError:
                         raise InvalidSave(f"{dst} appeared during the import; nothing of it was kept")
-                    except OSError:  # (no hard links here: made only where nothing is - never a rename over one)
+                    except OSError:  # (no hard links here: the staged file renamed to it only where nothing is - whole or not at all)
                         try:
-                            new_file(dst, src.read_bytes())
+                            rename_new(src, dst)
                         except FileExistsError:
                             raise InvalidSave(f"{dst} appeared during the import; nothing of it was kept")
+                        except OSError as err:
+                            raise InvalidSave(f"{dst} can't be made here without the risk of replacing another file ({err}); "
+                                              "import into a folder on another disk") from None
                 else:
                     src.replace(dst)
                 written.append(name)

@@ -168,7 +168,7 @@ class ImportTests(unittest.TestCase):
 
     def test_marker_removal_failure_after_placement_is_not_a_failed_import(self):
         with tempfile.TemporaryDirectory() as folder:
-            p = Path(folder)
+            p = Path(folder).resolve()  # (as install has it: a temp folder below a link too)
             original = Path.unlink
             def stuck(path, *a, **k):
                 if path.name == vita.PENDING and path.parent == p:
@@ -227,6 +227,42 @@ class ImportTests(unittest.TestCase):
             with mock.patch.object(vita.os, "link", side_effect=PermissionError("hard links not supported")):
                 vita.install({"save1.txt": "new"}, p)
             self.assertEqual((p / "save1.txt").read_text(), "new")
+
+    def test_no_hard_links_publishes_whole_files_or_none(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            (p / "save1.txt").write_text("old")
+            published = []
+            real = vita.rename_new
+            def whole(src, dst):  # (the live name made only from the complete staged file, never written in place)
+                published.append((Path(src).read_text(), Path(dst).exists()))
+                real(src, dst)
+            with mock.patch.object(vita.os, "link", side_effect=PermissionError("hard links not supported")), \
+                    mock.patch.object(vita, "rename_new", whole):
+                vita.install({"save1.txt": "new", "save2.txt": "new2"}, p, True)
+            self.assertEqual(published, [("new2", False)])
+            self.assertEqual((p / "save2.txt").read_text(), "new2")
+            # (no rename that never replaces either: the import fails, nothing made under the live name, the rest put back)
+            (p / "save2.txt").unlink()
+            with mock.patch.object(vita.os, "link", side_effect=PermissionError("hard links not supported")), \
+                    mock.patch.object(vita, "rename_new", side_effect=OSError(vita.errno.ENOSYS, "unsupported")), \
+                    self.assertRaises(vita.InvalidSave):
+                vita.install({"save1.txt": "newer", "save2.txt": "newer2"}, p, True)
+            self.assertFalse((p / "save2.txt").exists())
+            self.assertEqual((p / "save1.txt").read_text(), "new")
+            self.assertFalse((p / vita.PENDING).exists())
+
+    def test_rename_new_never_replaces(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            (p / "a").write_text("a")
+            (p / "b").write_text("b")
+            with self.assertRaises(FileExistsError):
+                vita.rename_new(p / "a", p / "b")
+            self.assertEqual(((p / "a").read_text(), (p / "b").read_text()), ("a", "b"))
+            vita.rename_new(p / "a", p / "c")
+            self.assertEqual((p / "c").read_text(), "a")
+            self.assertFalse((p / "a").exists())
 
     def test_permanent_bonuses_are_not_double_counted(self):
         data = bytearray(0xc24)

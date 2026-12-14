@@ -1066,7 +1066,7 @@ std::string settingsText(const App& app) {
     return all;
 }
 
-void saveMix(const App& app) { settingsWritten(app); }
+bool saveMix(const App& app) { return settingsWritten(app); }
 
 
 } // namespace crapp
