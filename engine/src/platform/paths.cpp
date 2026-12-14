@@ -4,7 +4,10 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
+#include <filesystem>
+#include <tuple>
 
 namespace cr {
 
@@ -28,17 +31,30 @@ bool looksLikeData(const std::string& dir) {
     return SDL_GetPathInfo((dir + "sys.evt").c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
-// the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.part (an
-// unpacking or copy under way, or cut short) and <name>.cr-setup.old (the copy it replaces, set aside till the new one
-// is in) - any <name>.old skipped as well, a player's own set-aside copy among them
+// whether a folder's name is a setup's for a copy it is making or has set aside (setup.hpp): <name>.part, <name>.old -
+// any port's, tagged or not, a player's own set-aside copy among them - and <name>.cr1, a <name>.cr1.old an older sweep
+// put back by its last extension alone (a suffix the setup keeps for itself: README's folder rules)
+bool setupsName(const std::string& name) {
+    std::string n = name;
+    for (char& c : n) c = char(std::tolower(static_cast<unsigned char>(c)));
+    const auto ends = [&](const char* tail) {
+        const size_t k = std::strlen(tail);
+        return n.size() > k && n.compare(n.size() - k, k, tail) == 0;
+    };
+    return ends(".part") || ends(".old") || ends(".cr1");
+}
+
+// the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.cr1.part (an
+// unpacking or copy under way, or cut short) and <name>.cr1.old (the copy it replaces, set aside till the new one is
+// in) - nor any port's, nor an earlier build's (<name>.cr-setup.old, untagged ones), nor a <name>.cr1 left beside
+// its <name>: setupsName
 std::vector<std::string> subfolders(const std::string& dir) {
     std::vector<std::string> out;
     int count = 0;
     char** names = SDL_GlobDirectory(dir.c_str(), "*", 0, &count);
     for (int i = 0; names && i < count; ++i) {
         const std::string n = names[i];
-        const bool setups = (n.size() > 5 && n.compare(n.size() - 5, 5, ".part") == 0) || (n.size() > 4 && n.compare(n.size() - 4, 4, ".old") == 0);
-        if (!setups && isDir(dir + n)) out.push_back(withSlash(dir + n));
+        if (!setupsName(n) && isDir(dir + n)) out.push_back(withSlash(dir + n));
     }
     SDL_free(names);
     std::sort(out.begin(), out.end());
@@ -102,6 +118,34 @@ std::vector<std::string> releaseFolders(const char* kind) {
         }
     }
     return out;
+}
+
+bool leftoverFolder(const std::string& name) { return name.empty() || name[0] == '.' || setupsName(name); }
+
+std::string findFanTranslation(const std::vector<std::string>& roots, bool& loose) {
+    loose = false;
+    for (const std::string& root : roots) {
+        std::error_code ec;
+        const std::filesystem::path r = std::filesystem::u8path(root);
+        if (std::filesystem::is_regular_file(r, ec)) return loose = r.filename() == "sys.evt", root;
+        std::vector<std::tuple<int, int, std::string>> hits; // (depth, archive?, path): the shallowest, files first, then by name
+        std::filesystem::recursive_directory_iterator it(r, std::filesystem::directory_options::skip_permission_denied, ec), end;
+        for (; it != end && !ec; it.increment(ec)) {
+            if (it.depth() >= 5) it.disable_recursion_pending();
+            const std::string f = it->path().filename().u8string();
+            if (it->is_directory(ec)) { // (a setup's leftover - this port's or another's, a stale sys.evt in it -: not looked in)
+                if (leftoverFolder(f)) it.disable_recursion_pending();
+                continue;
+            }
+            if ((f == "sys.evt" || f == "cr1.psarc") && it->is_regular_file(ec)) { // (the root as given, then '/' - not Windows' '\\' between the parts below it, as the paths the rest of the game makes)
+                const std::string base = root.empty() || root.back() == '/' || root.back() == '\\' ? root : root + "/";
+                hits.push_back({it.depth(), f == "cr1.psarc", base + it->path().lexically_relative(r).generic_u8string()});
+            }
+        }
+        std::sort(hits.begin(), hits.end());
+        if (!hits.empty()) return loose = !std::get<1>(hits.front()), std::get<2>(hits.front());
+    }
+    return {};
 }
 
 std::string findDataDir(int argc, char** argv) {

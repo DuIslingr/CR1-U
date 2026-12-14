@@ -30,6 +30,18 @@ std::vector<std::string> gameFolders();
 // folders up to two below it, game folder by game folder (each ends with a separator)
 std::vector<std::string> releaseFolders(const char* kind);
 
+// Whether a folder of this name is a setup's leftover, never searched for a translation: a hidden one (.cr1.unpack/,
+// an earlier build's or another port's .unpack/) or a staged or set-aside copy (<name>.part, <name>.old - any port's,
+// tagged or not: platform/setup.hpp), or a <name>.cr1/ (a <name>.cr1.old/ an older sweep put back by its last extension
+// alone, kept beside a <name>/ - the start's recovery renames one without it)
+bool leftoverFolder(const std::string& name);
+
+// The fan translation in `roots` (each a folder, or a file itself - its sys.evt or cr1.psarc): the shallowest sys.evt (a
+// folder of the files) or cr1.psarc (a rePatch's, translation/ru/CR1/resources/ as the setup unpacks one) up to five
+// folders down - a folder of loose files before an archive at the same depth -, never in a leftover folder; the first
+// root's with one. `loose`: a sys.evt. "" none
+std::string findFanTranslation(const std::vector<std::string>& roots, bool& loose);
+
 // Locates the iOS release's data folder (the one holding sys.evt). Search order:
 //   1. --data <dir> on the command line
 //   2. CR_DATA environment variable
