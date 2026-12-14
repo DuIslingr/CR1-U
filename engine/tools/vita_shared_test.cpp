@@ -492,11 +492,11 @@ int main() {
         bool notACopy = false;
         check(cr::importCopy(g, pick, into, out, why, notACopy, {}) && text(into + "android/base.apk") == apk && text(into + "android/" + obb) == "OBB",
               "a picked bundle of a name of its own, its APK CR1's: put in");
-        const std::string shared = (root / "picked-shared").u8string() + "/", other = (root / "pick-other").u8string() + "/";
+        const std::string shared = (root / "picked-shared").u8string() + "/", foreign = (root / "pick-other").u8string() + "/";
         write(shared + "android/" + obb, "OBB"), write(shared + "android/chaosrings.apk", apk), write(shared + "android/base.apk", "CRO-OWN");
-        write(other + "cr1demo.apks", zipOf({{"base.apk", apkOf("com.square_enix.chaosrings.googleplay.demo")}}));
+        write(foreign + "cr1demo.apks", zipOf({{"base.apk", apkOf("com.square_enix.chaosrings.googleplay.demo")}}));
         out = {};
-        check(!cr::importCopy(g, other, shared, out, why, notACopy, {}), "a picked bundle whose APK is another game's refused");
+        check(!cr::importCopy(g, foreign, shared, out, why, notACopy, {}), "a picked bundle whose APK is another game's refused");
         check(text(shared + "android/base.apk") == "CRO-OWN" && !has(shared + "android/base.apk.cr1.old") && !has(shared + "android/.cr1.replacing") &&
                   !has(shared + "android/.cr1.unpack"),
               "another game's base.apk taken out again, the one there before put back");

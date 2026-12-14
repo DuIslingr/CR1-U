@@ -137,7 +137,10 @@ std::string findFanTranslation(const std::vector<std::string>& roots, bool& loos
                 if (leftoverFolder(f)) it.disable_recursion_pending();
                 continue;
             }
-            if ((f == "sys.evt" || f == "cr1.psarc") && it->is_regular_file(ec)) hits.push_back({it.depth(), f == "cr1.psarc", it->path().u8string()});
+            if ((f == "sys.evt" || f == "cr1.psarc") && it->is_regular_file(ec)) { // (the root as given, then '/' - not Windows' '\\' between the parts below it, as the paths the rest of the game makes)
+                const std::string base = root.empty() || root.back() == '/' || root.back() == '\\' ? root : root + "/";
+                hits.push_back({it.depth(), f == "cr1.psarc", base + it->path().lexically_relative(r).generic_u8string()});
+            }
         }
         std::sort(hits.begin(), hits.end());
         if (!hits.empty()) return loose = !std::get<1>(hits.front()), std::get<2>(hits.front());
