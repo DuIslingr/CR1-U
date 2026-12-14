@@ -347,7 +347,7 @@ downloads already have these folders, each with a `README.txt`):
 ```
 
 - A hand-placed `.ipa` or Android `.xapk` / `.apks` is unpacked once, under a progress window, by the start that finds
-  it - which then goes on with it (listed in that folder's `.unpacked`, so it isn't unpacked again); it can be deleted
+  it - which then goes on with it (listed in that folder's `.cr1.unpacked`, so it isn't unpacked again); it can be deleted
   afterwards. A Vita dump in `vita/` is decrypted the same way and needs room for the decrypted copy.
 - Each release may sit one or two folders down (as it was unpacked or installed), and the folder names below `ios/`,
   `android/` and `vita/` don't matter.

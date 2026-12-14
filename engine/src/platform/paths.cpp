@@ -28,9 +28,10 @@ bool looksLikeData(const std::string& dir) {
     return SDL_GetPathInfo((dir + "sys.evt").c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
-// the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.part (an
-// unpacking or copy under way, or cut short) and <name>.cr-setup.old (the copy it replaces, set aside till the new one
-// is in) - any <name>.old skipped as well, a player's own set-aside copy among them
+// the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.cr1.part (an
+// unpacking or copy under way, or cut short) and <name>.cr1.old (the copy it replaces, set aside till the new one is
+// in) - nor any port's, nor an earlier build's (<name>.cr-setup.old, untagged ones): whatever ends .part, .old
+// (setup.hpp), a player's own set-aside copy among them
 std::vector<std::string> subfolders(const std::string& dir) {
     std::vector<std::string> out;
     int count = 0;
