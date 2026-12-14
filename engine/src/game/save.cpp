@@ -141,7 +141,10 @@ bool writeSave(const std::string& path, const SaveData& in) {
     }
     o << '\n';
     const std::string text = o.str();
-    return crstorage::replaceFile(path, text);
+    std::string error;
+    if (crstorage::replaceFile(path, text, &error)) return true;
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "save failed: %s: %s", path.c_str(), error.c_str()); // (why, in the log)
+    return false;
 }
 
 bool readSave(const std::string& path, SaveData& s, std::string* error) {

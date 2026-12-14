@@ -258,17 +258,29 @@ std::string portableDir() {
     return base.empty() ? std::string() : withSlash(base) + "user/";
 }
 
+bool gPerUserInUse = false; // (the per-user folder chosen as the save folder: never tidied away - peekPerUserDir)
+
+// the per-user folder as the save folder: made where it isn't there (an earlier peekPerUserDir may have taken it away
+// empty; a phone's SDL_GetPrefPath doesn't make it again), and kept from then on
+std::string usePerUser() {
+    const std::string d = perUserDir();
+    SDL_CreateDirectory(d.c_str());
+    gPerUserInUse = true;
+    gKind = "per-user";
+    return d;
+}
+
 std::string resolveSaveDir() {
     if (const std::string launcher = launcherDataDir(); !launcher.empty()) return gKind = "RecompLauncher", launcher;
 #if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
-    return gKind = "per-user", perUserDir(); // (a phone's app folders)
+    return usePerUser(); // (a phone's app folders)
 #else
     if (gChoice == UserDirChoice::Given) {
         const std::string d = withSlash(gGiven);
         SDL_CreateDirectory(d.c_str());
         return gKind = "--user-dir", d;
     }
-    if (gChoice == UserDirChoice::PerUser || gChoice == UserDirChoice::Developer) return gKind = "per-user", perUserDir();
+    if (gChoice == UserDirChoice::PerUser || gChoice == UserDirChoice::Developer) return usePerUser();
     const std::string p = portableDir();
     // (on its own the portable folder is taken where the program's folder is the player's: not an AppImage's
     // folder or beside a macOS .app - /Applications - unless user/ is there already)
@@ -287,10 +299,10 @@ std::string resolveSaveDir() {
         // user/ this start made goes again - empty, it is all that SDL_RemovePath takes -, so the next is a first start)
         gNote += p + ": the copy of the earlier per-user saves couldn't be recorded - the per-user folder instead\n";
         if (!existed) SDL_RemovePath(p.c_str());
-        return gKind = "per-user", perUserDir();
+        return usePerUser();
     }
     if (gChoice == UserDirChoice::Portable) gNote += p + " can't be written - the per-user folder instead\n";
-    return gKind = "per-user", perUserDir();
+    return usePerUser();
 #endif
 }
 } // namespace
@@ -305,11 +317,15 @@ std::string perUserDir() {
 }
 
 std::string peekPerUserDir() {
-    const std::string d = perUserDir(); // (SDL_GetPrefPath makes it: taken away again when it's empty, and its parent)
-    if (SDL_RemovePath(d.c_str())) {
+    const std::string d = perUserDir(); // (SDL_GetPrefPath makes it: taken away again when it's empty, and its parent -
+    // never where it is the save folder: always on a phone, and on a desktop once chosen; an empty one there is a fresh
+    // install's, its saves and settings still to come)
+#if !defined(SDL_PLATFORM_ANDROID) && !defined(SDL_PLATFORM_IOS)
+    if (!gPerUserInUse && SDL_RemovePath(d.c_str())) {
         const std::string parent = d.substr(0, d.find_last_of("/\\", d.size() - 2) + 1);
         SDL_RemovePath(parent.c_str());
     }
+#endif
     return d;
 }
 
