@@ -938,9 +938,9 @@ std::vector<OptRow> optionRows(App& app, int page) {
         rows.back().hint = app.optionsFromTitle ? tr("Choose your decrypted Vita save export. Existing saves will be backed up.")
                                                : tr("Import saves from the title screen's Options.");
 #ifdef SDL_PLATFORM_ANDROID // (no folder dialog there: the copies in the game folder's vita/ and android/, on or off)
-        constexpr bool addOnPick = false;
+        static constexpr bool addOnPick = false;
 #else
-        constexpr bool addOnPick = true;
+        static constexpr bool addOnPick = true;
 #endif
         // the copy an add-on row will use - a folder chosen, else the one found in the game folder; "" none (off) - and
         // how it reads: its folder's name, Off, "(next start)" while this run has another, "(not found)"
