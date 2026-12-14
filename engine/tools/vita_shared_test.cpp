@@ -50,6 +50,14 @@ std::string zipOf(const std::vector<std::pair<std::string, std::string>>& files)
     le(out, uint32_t(dir.size()), 4), le(out, at, 4), le(out, 0, 2);
     return out;
 }
+// an APK (a zip) whose AndroidManifest.xml - binary XML, its string pool's UTF-16 strings - names `package`
+std::string apkOf(const std::string& package) {
+    std::string xml("\x03\x00\x08\x00\x01\x00\x1c\x00", 8);
+    xml += char(package.size()), xml += '\0';
+    for (char c : package) xml += c, xml += '\0';
+    xml += std::string("\0\0\x00\x01", 4);
+    return zipOf({{"AndroidManifest.xml", xml}, {"classes.dex", "dex"}});
+}
 } // namespace
 
 int main() {
@@ -281,6 +289,8 @@ int main() {
                                       "android/base.apk.old", "android/main.110.com.square_enix.chaosringsomega.googleplay.obb.part",
                                       "android/main.1.com.square_enix.chaosrings2.obb.cr2.part", "android/x.apk.cro.old", "android/.cro.replacing",
                                       "android/main.1.com.square_enix.chaosrings.googleplay2.obb.part", "android/com.square_enix.chaosrings.googleplay_hd.apk.part",
+                                      "android/org.com.square_enix.chaosrings.googleplay.apk.part", "android/com.square_enix.chaosrings.googleplay.demo.apk.part",
+                                      "android/main.1.com.square_enix.chaosrings.googleplay.demo.obb.part",
                                       "vita/.unpack/x", "vita/.addon.part/x", "vita/.cro.addon.part/x", "vita/.unpacked", "vita/PCSG00502.part/x",
                                       "vita/PCSG00502.old/x", "vita/PCSG00499.cro.old/x", "vita/PCSG00502.cr3.old/x", "translation/ru.part/x",
                                       "translation/ru.old/x", "translation/.unpack/x", "translation/.cro.unpack/x", "translation/.unpacked",
@@ -290,7 +300,8 @@ int main() {
                                         "vita/.cr1.unpack", "vita/.cr1.addon.part", "vita/PCSG00497.cr1.part", "vita/PCSG00497.part",
                                         "translation/.cr1.unpack", "translation/ru.cr1.part", "translation/PCSG00497.part"};
         for (const std::string& f : mineDirs) put(s + f + "/x");
-        const std::string mineFiles[] = {"android/" + obb + ".cr1.part", "android/com.square_enix.chaosrings.googleplay.apk.part", "android/base.apk.cr1.part"};
+        const std::string mineFiles[] = {"android/" + obb + ".cr1.part", "android/com.square_enix.chaosrings.googleplay.apk.part", "android/base.apk.cr1.part",
+                                         "android/" + obb + ".part"};
         for (const std::string& f : mineFiles) put(s + f);
         // (set aside: put back where nothing took the place - a folder, android/'s file -, else gone; an earlier build's
         // <name>.cr-setup.old the same)
@@ -358,6 +369,16 @@ int main() {
               "a <name>.cr1/ an older sweep left renamed back");
         check(has(s + "ios/ChaosRingsHD.app/new.txt") && has(s + "ios/ChaosRingsHD.app.cr1/old.txt"), "one whose name is taken left as it is");
         check(has(s + "android/base.apk.cr1/x") && has(s + "vita/notes.cr1"), "android/'s, and a file, not taken for one");
+        // (an update cut short - the copy in place set aside as <name>.cr1.old/ - beside an older <name>.cr1/: the copy
+        // set aside put back first, the older one left beside it)
+        put(s + "ios/ChaosRings.app.cr1/older.txt"), put(s + "ios/ChaosRings.app.cr1.old/newer.txt");
+        put(s + "vita/PCSG00497.cr1/older.txt"), fs::rename(fs::u8path(s + "vita/PCSG00497"), fs::u8path(s + "vita/PCSG00497.cr-setup.old"), ec);
+        cr::sweepLeftovers(g, s);
+        check(has(s + "ios/ChaosRings.app/newer.txt") && !has(s + "ios/ChaosRings.app/older.txt") && has(s + "ios/ChaosRings.app.cr1/older.txt") &&
+                  !has(s + "ios/ChaosRings.app.cr1.old"),
+              "the copy an update set aside put back before an older <name>.cr1/, which is left");
+        check(has(s + "vita/PCSG00497/eboot.bin") && has(s + "vita/PCSG00497.cr1/older.txt") && !has(s + "vita/PCSG00497.cr-setup.old"),
+              "an earlier build's set-aside copy put back before an older <name>.cr1/ too");
     }
 
     // the fan translation found in translation/: never in a setup's leftover folder (hidden, .part, .old - any port's),
@@ -371,7 +392,11 @@ int main() {
         check(cr::findFanTranslation({tdir}, loose) == tdir + "ru/CR1/resources/cr1.psarc" && !loose, "the translation in place, not a leftover's");
         put(tdir + "es/sys.evt");
         check(cr::findFanTranslation({tdir}, loose) == tdir + "es/sys.evt" && loose, "a language's folder of loose files found");
-        check(!cr::leftoverFolder("ru") && !cr::leftoverFolder("pt-BR") && cr::leftoverFolder("es.PART") && cr::leftoverFolder(".unpack"),
+        put(tdir + "de.cr1/sys.evt"), put(tdir + "de/sys.evt"); // (a <name>.cr1/ the recovery kept beside its <name>/: sorts first)
+        fs::remove_all(fs::u8path(tdir + "es"), ec);
+        check(cr::findFanTranslation({tdir}, loose) == tdir + "de/sys.evt", "a <name>.cr1/ kept beside its language's folder not searched");
+        check(!cr::leftoverFolder("ru") && !cr::leftoverFolder("pt-BR") && cr::leftoverFolder("es.PART") && cr::leftoverFolder(".unpack") &&
+                  cr::leftoverFolder("ru.cr1") && cr::leftoverFolder("ru.CR1") && !cr::leftoverFolder("cr1"),
               "leftover folders told apart");
     }
 
@@ -416,19 +441,66 @@ int main() {
         const std::string omega = zipOf({{"base.apk", "CRO"}, {"meta.sai_v2.json", "{\"package\":\"com.square_enix.chaosringsomega.googleplay\"}"}});
         const std::string cr2 = zipOf({{"base.apk", "CR2"}, {"com.square_enix.chaosrings2gp.apk", "CR2"},
                                        {"manifest.json", "{\"package_name\":\"com.square_enix.chaosrings2gp\"}"}});
+        const std::string demo = zipOf({{"base.apk", "DEMO"}, {"info.json", "{\"package\":\"org.com.square_enix.chaosrings.googleplay\"}"}});
         write(a + "omega.apks", omega), write(a + "com.square_enix.chaosrings.googleplay2.xapk", cr2);
+        write(a + "com.square_enix.chaosrings.googleplay.demo.xapk", demo);
         check(!cr::installDroppedAndroid(g, s, true), "another port's bundle not put in");
         check(text(a + "base.apk") == "MINE" && !has(a + "base.apk.cr1.old") && !has(a + "com.square_enix.chaosrings2gp.apk") && !has(a + ".cr1.unpack"),
               "nothing of another port's bundle written over CR1's");
         const std::string list = text(a + ".cr1.unpacked");
         check(list.find("omega.apks " + std::to_string(omega.size()) + "\n") != std::string::npos &&
-                  list.find("com.square_enix.chaosrings.googleplay2.xapk " + std::to_string(cr2.size()) + "\n") != std::string::npos,
+                  list.find("com.square_enix.chaosrings.googleplay2.xapk " + std::to_string(cr2.size()) + "\n") != std::string::npos &&
+                  list.find("com.square_enix.chaosrings.googleplay.demo.xapk " + std::to_string(demo.size()) + "\n") != std::string::npos,
               "another port's bundles listed: not tried again");
         // (one whose metadata names CR1's package: unpacked)
         const std::string mine = zipOf({{"base.apk", "NEW"}, {"manifest.json", "{\"package_name\":\"com.square_enix.chaosrings.googleplay\"}"}});
         write(a + "mine.xapk", mine);
         cr::installDroppedAndroid(g, s, true);
         check(text(a + "base.apk") == "NEW" && !has(a + "base.apk.cr1.old") && !has(a + ".cr1.unpack"), "a bundle its metadata names as CR1's unpacked");
+        // (one whose metadata can't be unpacked to be read - .cr1.unpack/ can't be made, as on a full disk -: not known
+        // whose it is, so not listed; tried again once it can be)
+        const std::string late = zipOf({{"base.apk", "LATE"}, {"manifest.json", "{\"package_name\":\"com.square_enix.chaosrings.googleplay\"}"}});
+        write(a + "late.xapk", late), write(a + ".cr1.unpack", "in the way");
+        cr::installDroppedAndroid(g, s, true);
+        check(text(a + "base.apk") == "NEW" && text(a + ".cr1.unpacked").find("late.xapk") == std::string::npos,
+              "a bundle whose metadata can't be read: nothing unpacked, not listed");
+        fs::remove(fs::u8path(a + ".cr1.unpack"), ec);
+        cr::installDroppedAndroid(g, s, true);
+        check(text(a + "base.apk") == "LATE" && text(a + ".cr1.unpacked").find("late.xapk " + std::to_string(late.size()) + "\n") != std::string::npos,
+              "tried again once it can be read: unpacked, listed");
+        // (its package in its own name, an extension after it: CR1's)
+        write(a + "com.square_enix.chaosrings.googleplay.apks", zipOf({{"base.apk", "NAMED"}}));
+        cr::installDroppedAndroid(g, s, true);
+        check(text(a + "base.apk") == "NAMED", "a bundle named by its package and extension unpacked");
+    }
+
+    // a bundle picked in the setup (--prepare --game= alike) is checked by its APK, not by its names: one named as any
+    // other, only a base.apk in it, is CR1's when its manifest names CR1's package; another game's base.apk - which the
+    // release's check passes with CR1's own APK beside it - is taken out again, the file there before put back
+    {
+        const std::string obb = "main.100.com.square_enix.chaosrings.googleplay.obb";
+        g.package = "com.square_enix.chaosrings.googleplay", g.obbHint = obb.c_str();
+        g.androidOk = [obb](const std::string& p) {
+            return SDL_GetPathInfo((p + obb).c_str(), nullptr) && (SDL_GetPathInfo((p + "base.apk").c_str(), nullptr) || SDL_GetPathInfo((p + "chaosrings.apk").c_str(), nullptr));
+        };
+        const std::string pick = (root / "pick").u8string() + "/", into = (root / "picked-into").u8string() + "/";
+        const std::string apk = apkOf("com.square_enix.chaosrings.googleplay");
+        write(pick + "release.apks", zipOf({{"base.apk", apk}})), write(pick + obb, "OBB");
+        fs::create_directories(fs::u8path(into), ec);
+        cr::SetupResult out;
+        std::string why;
+        bool notACopy = false;
+        check(cr::importCopy(g, pick, into, out, why, notACopy, {}) && text(into + "android/base.apk") == apk && text(into + "android/" + obb) == "OBB",
+              "a picked bundle of a name of its own, its APK CR1's: put in");
+        const std::string shared = (root / "picked-shared").u8string() + "/", other = (root / "pick-other").u8string() + "/";
+        write(shared + "android/" + obb, "OBB"), write(shared + "android/chaosrings.apk", apk), write(shared + "android/base.apk", "CRO-OWN");
+        write(other + "cr1demo.apks", zipOf({{"base.apk", apkOf("com.square_enix.chaosrings.googleplay.demo")}}));
+        out = {};
+        check(!cr::importCopy(g, other, shared, out, why, notACopy, {}), "a picked bundle whose APK is another game's refused");
+        check(text(shared + "android/base.apk") == "CRO-OWN" && !has(shared + "android/base.apk.cr1.old") && !has(shared + "android/.cr1.replacing") &&
+                  !has(shared + "android/.cr1.unpack"),
+              "another game's base.apk taken out again, the one there before put back");
+        g.androidOk = [](const std::string&) { return false; }, g.obbHint = "";
     }
     fs::remove_all(root, ec);
     std::printf("vita shared: %d problems\n", problems);

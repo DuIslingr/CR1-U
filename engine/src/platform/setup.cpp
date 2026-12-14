@@ -2,6 +2,7 @@
 #define NOMINMAX // (archive.h brings <windows.h>: its min / max macros would take std::min)
 #endif
 #include "platform/setup.hpp"
+#include "platform/paths.hpp"
 #include "platform/dialogs.hpp"
 #include "platform/ui_text.hpp"
 #include "platform/atomic_file.hpp"
@@ -1375,16 +1376,37 @@ bool gameObb(const SetupGame& g, const std::string& entry) {
     const std::string n = lowered(baseName(entry));
     return n.compare(0, 5, "main.") == 0 && endsWith(n, ("." + lowered(g.package) + ".obb").c_str());
 }
-// whether `text` names the game's Android package whole - followed by no more of a name: CR2's
-// com.square_enix.chaosrings2gp starts with CR1's com.square_enix.chaosrings, so a bare "contains" would take another
-// port's for CR1's
+// whether `text` names the game's Android package whole - no more of a package's name before or after it: a package's
+// name is parts of letters, digits and '_', split by '.', each part starting with a letter, so neither
+// org.com.square_enix.chaosrings.googleplay, ...googleplay2 nor ...googleplay.demo is CR1's (a bare "contains" would
+// take them), where a version's part before it is no part of it (an OBB's main.100.<package>)
+bool nameChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 bool namesPackage(const SetupGame& g, const std::string& text) {
     const std::string pkg = lowered(g.package), t = lowered(text);
     for (size_t at = pkg.empty() ? std::string::npos : t.find(pkg); at != std::string::npos; at = t.find(pkg, at + 1)) {
         const size_t end = at + pkg.size();
-        if (end == t.size() || !(std::isalnum(static_cast<unsigned char>(t[end])) || t[end] == '_')) return true;
+        bool before = at == 0 || !nameChar(t[at - 1]);
+        if (at > 0 && t[at - 1] == '.') { // (a part before the dot: a package's - its name longer - where it starts with a letter or '_')
+            size_t p = at - 1;
+            while (p > 0 && nameChar(t[p - 1])) --p;
+            before = p == at - 1 || std::isdigit(static_cast<unsigned char>(t[p]));
+        }
+        const bool after = end == t.size() || (t[end] == '.' ? end + 1 == t.size() || !(std::isalpha(static_cast<unsigned char>(t[end + 1])) || t[end + 1] == '_')
+                                                                : !nameChar(t[end]));
+        if (before && after) return true;
     }
     return false;
+}
+// whether a file's name (or an entry's path) names the package: its extension - .apk, .apks, .xapk, .obb, .zip - taken
+// off first (com.square_enix.chaosrings.googleplay.apk, main.100.com.square_enix.chaosrings.googleplay.obb are CR1's)
+bool fileNamesPackage(const SetupGame& g, const std::string& name) {
+    std::string n = name;
+    for (const char* ext : {".apk", ".apks", ".xapk", ".obb", ".zip"})
+        if (endsWith(lowered(n), ext)) {
+            n.resize(n.size() - std::strlen(ext));
+            break;
+        }
+    return namesPackage(g, n);
 }
 
 // An Android try - one folder's: android/'s files it puts in (`made`), those there before it it replaced (`kept`) -
@@ -1457,39 +1479,87 @@ bool dropKept(const std::string& a, const std::vector<std::string>& kept) {
     return true;
 }
 
+// a small entry `e` of the zip open as `f` read whole into `out`, by way of `dest`'s .cr1.unpack/ (gone after): 1 read,
+// 0 the entry is broken (no use trying again), -1 it can't be written there or read back (a full disk: tried again)
+int smallEntry(std::FILE* f, const ZipEntry& e, const std::string& dest, std::string& out) {
+    const std::string u = dest + ownName("unpack") + "/";
+    if (exists(u)) removeTree(u);
+    int got = -1;
+    if (!SDL_CreateDirectory(u.c_str())) return -1;
+    if (!unpackEntry(f, e, u + "entry", nullptr)) got = lastFailed() == Failed::CantBeWritten ? -1 : 0;
+    else {
+        std::error_code ec; // (a plain file read: a folder opened as one reads as empty on macOS's libc++)
+        size_t size = 0;
+        char* text = std::filesystem::is_regular_file(fsPath(u + "entry"), ec) ? static_cast<char*>(SDL_LoadFile((u + "entry").c_str(), &size)) : nullptr;
+        if (text) out.assign(text, size), got = 1;
+        SDL_free(text);
+    }
+    removeTree(u);
+    return got;
+}
+
 // whether a bundle (its entries `all`, open as `f`) is the game's - its OBB in it, or its package named: in the bundle's
 // own name, an entry's, or a small metadata file's (an .xapk's manifest.json, an .apks' meta.sai_v2.json ...: unpacked
-// into `dest`'s .cr1.unpack/ to be read). Not shown it is, nothing of it goes into android/ - its APKs' names (base.apk)
-// are any game's, and in a game folder the other ports share another's would replace this one's
-bool gameBundle(const SetupGame& g, std::FILE* f, const std::string& bundle, const std::vector<ZipEntry>& all, const std::string& dest) {
-    if (!*g.package || namesPackage(g, baseName(bundle))) return true;
+// into `dest`'s .cr1.unpack/ to be read). 1 it is, 0 not shown, -1 not known: a metadata file that can't be unpacked
+// there or read back (a full disk) - looked at again, not taken for another game's
+int gameBundle(const SetupGame& g, std::FILE* f, const std::string& bundle, const std::vector<ZipEntry>& all, const std::string& dest) {
+    if (!*g.package || fileNamesPackage(g, baseName(bundle))) return 1;
     for (const ZipEntry& e : all)
-        if (gameObb(g, e.name) || namesPackage(g, e.name)) return true;
-    const std::string u = dest + ownName("unpack") + "/";
-    bool named = false;
+        if (gameObb(g, e.name) || fileNamesPackage(g, e.name)) return 1;
+    bool unsure = false;
     for (const ZipEntry& e : all) {
         const std::string n = lowered(baseName(e.name));
-        if (named || e.size > (64u << 10) || (n != "manifest.json" && n != "info.json" && n != "meta.sai_v2.json" && n != "meta.sai_v1.json")) continue;
-        if (exists(u)) removeTree(u);
-        if (!SDL_CreateDirectory(u.c_str()) || !unpackEntry(f, e, u + "meta", nullptr)) continue;
-        std::error_code ec; // (a plain file read: a folder opened as one reads as empty on macOS's libc++)
-        if (!std::filesystem::is_regular_file(std::filesystem::u8path(u + "meta"), ec)) continue;
-        size_t size = 0;
-        if (char* text = static_cast<char*>(SDL_LoadFile((u + "meta").c_str(), &size))) {
-            named = namesPackage(g, std::string(text, size));
-            SDL_free(text);
-        }
+        if (e.size > (64u << 10) || (n != "manifest.json" && n != "info.json" && n != "meta.sai_v2.json" && n != "meta.sai_v1.json")) continue;
+        std::string text;
+        const int got = smallEntry(f, e, dest, text);
+        if (got > 0 && namesPackage(g, text)) return 1;
+        unsure = unsure || got < 0;
     }
-    if (exists(u)) removeTree(u);
-    return named;
+    return unsure ? -1 : 0;
+}
+
+// whether the APK `apk` names the game's package in its AndroidManifest.xml (binary XML: its strings UTF-16 or UTF-8 -
+// both read, as text of their letters alone) - a split's too names it. 1 it does (or a build without zlib can't read a
+// packed one: not known - the release's check alone decides, as before), 0 not (none, a broken one), -1 it can't be
+// opened or its manifest unpacked (a full disk: tried again)
+int apkOfGame(const SetupGame& g, const std::string& apk, const std::string& dest) {
+    std::FILE* f = std::fopen(apk.c_str(), "rb");
+    if (!f) return -1;
+    std::vector<ZipEntry> all;
+    int got = 0;
+    std::string xml;
+    if (zipEntries(f, fileBytes(apk), all, nullptr))
+        for (const ZipEntry& e : all)
+            if (e.name == "AndroidManifest.xml" && e.size <= (4u << 20)) {
+#if !defined(CR_HAVE_ZLIB)
+                if (e.method == 8) {
+                    got = 2;
+                    break;
+                }
+#endif
+                got = smallEntry(f, e, dest, xml);
+                break;
+            }
+    std::fclose(f);
+    if (got != 1) return got > 1 ? 1 : got;
+    std::string t8(xml.size(), ' '), t16[2] = {std::string(xml.size() / 2, ' '), std::string(xml.size() / 2, ' ')};
+    const auto letter = [](unsigned char c) { return c >= 0x20 && c < 0x7f ? char(c) : ' '; };
+    for (size_t k = 0; k < xml.size(); ++k) t8[k] = letter(static_cast<unsigned char>(xml[k]));
+    for (int a = 0; a < 2; ++a) // (UTF-16LE at either alignment)
+        for (size_t k = a; k + 1 < xml.size(); k += 2)
+            if (xml[k + 1] == 0) t16[a][k / 2] = letter(static_cast<unsigned char>(xml[k]));
+    return namesPackage(g, t8) || namesPackage(g, t16[0]) || namesPackage(g, t16[1]) ? 1 : 0;
 }
 
 // `bundle`'s OBB and APKs unpacked into `dest` (each by its .cr1.part, those there already at their size kept); `made`
-// what was written. A .zip without the game's OBB isn't one (not any zip lying there), nor a bundle not shown to be the
-// game's (gameBundle: `other` then - nothing written)
+// what was written. A .zip without the game's OBB isn't one (not any zip lying there). One found dropped in (`dropped`,
+// installDroppedAndroid's) is unpacked only when shown to be the game's (gameBundle: `other` then - nothing written).
+// One picked (the setup's, --prepare --game=) without the game's OBB nor shown to be the game's by its names: unpacked,
+// then one of its APKs must name the package (apkOfGame) - another game's base.apk, which the check of the release
+// (androidOk) would pass with the game's own APK beside it, isn't left in android/: the caller undoes the try
 bool unbundleAndroid(const SetupGame& g, const std::string& bundle, const std::string& dest, std::vector<std::string>& made,
                      std::vector<std::string>& kept, std::string* error, const std::function<void(double)>& progress = {}, Moved* moved = nullptr,
-                     bool* other = nullptr) {
+                     bool dropped = false, bool* other = nullptr) {
     if (other) *other = false;
     std::FILE* f = std::fopen(bundle.c_str(), "rb");
     if (!f) return fail(error, tr("can't be opened"), Failed::CantBe);
@@ -1503,7 +1573,10 @@ bool unbundleAndroid(const SetupGame& g, const std::string& bundle, const std::s
     }
     if (parts.empty() || (endsWith(lowered(bundle), ".zip") && !obb))
         return std::fclose(f), fail(error, trf("neither {0}'s APK nor its OBB is in it", {g.title}), Failed::NotInIt);
-    if (!obb && !gameBundle(g, f, bundle, all, dest)) {
+    const int shown = obb ? 1 : gameBundle(g, f, bundle, all, dest);
+    if (dropped && shown < 0) // (its metadata can't be read now: not listed, tried again)
+        return std::fclose(f), fail(error, trf("{0}: can't be written", {dest + ownName("unpack")}), Failed::CantBeWritten);
+    if (dropped && shown == 0) {
         SDL_Log("setup: %s: not %s's - nothing of it unpacked", bundle.c_str(), g.title);
         if (other) *other = true;
         return std::fclose(f), fail(error, trf("neither {0}'s APK nor its OBB is in it", {g.title}), Failed::NotInIt);
@@ -1528,6 +1601,22 @@ bool unbundleAndroid(const SetupGame& g, const std::string& bundle, const std::s
         done += e.size;
     }
     std::fclose(f);
+    if (ok && shown != 1) { // (a pick not shown to be the game's by its names: one of its APKs names the package, or it's taken out)
+        int apk = 0; // (1 one names it; -1 none does, one not known)
+        for (const ZipEntry& e : parts) {
+            const int got = endsWith(lowered(e.name), ".apk") ? apkOfGame(g, dest + baseName(e.name), dest) : 0;
+            if (got > 0) {
+                apk = 1;
+                break;
+            }
+            if (got < 0) apk = -1;
+        }
+        if (apk < 0) return fail(error, trf("{0}: can't be written", {dest + ownName("unpack")}), Failed::CantBeWritten);
+        if (apk != 1) {
+            SDL_Log("setup: %s: no APK of %s's in it - taken out again", bundle.c_str(), g.title);
+            return fail(error, trf("neither {0}'s APK nor its OBB is in it", {g.title}), Failed::NotInIt);
+        }
+    }
     return ok;
 }
 
@@ -2027,7 +2116,7 @@ bool ownStaged(const SetupGame& g, const std::string& dir, const char* kind, con
     if (isDir(dir + n) == (k == "android")) return false;
     if (k == "ios") return std::any_of(g.iosApps.begin(), g.iosApps.end(), [&](const std::string& app) { return lowered(app) == b; });
     if (k == "android") // (the whole package - namesPackage -: a bare "contains" would claim another port's files)
-        return namesPackage(g, b) && (endsWith(b, ".obb") || endsWith(b, ".apk") || endsWith(b, ".apks") || endsWith(b, ".xapk"));
+        return fileNamesPackage(g, b) && (endsWith(b, ".obb") || endsWith(b, ".apk") || endsWith(b, ".apks") || endsWith(b, ".xapk"));
     return *g.vitaId && base == g.vitaId; // (vita/, translation/)
 }
 // whether `n` is a copy this port set aside while its replacement went in: <name>.cr1.old, an earlier build's
@@ -2152,23 +2241,26 @@ void sweepLeftovers(const SetupGame& g, const std::string& folder) {
                 }
             if (held) continue;
         }
-        // (a <name>.cr1/ - a <name>.cr1.old/ put back by its last extension alone -: renamed <name> where that isn't
-        // there; else left, logged - which of the two is the copy isn't known)
-        for (const std::string& n : names) {
-            std::string base;
-            if (!ownStripped(dir, kind, n, base)) continue;
-            if (!present(dir + base)) SDL_RenamePath((dir + n).c_str(), (dir + base).c_str());
-            else SDL_Log("setup: %s%s left - %s is there too", dir.c_str(), n.c_str(), base.c_str());
-        }
         // (a <name>.cr1.old - an earlier build's <name>.cr-setup.old - without its <name> - stopped between the two
         // renames -: put back; beside it, the replacement in place - publishDir's checked before it went in, an Android
-        // try's made whole -: the leftover, gone)
+        // try's made whole -: the leftover, gone. Before any <name>.cr1/ below: the copy an update cut short set aside is
+        // the one that was in place, newer than one an older sweep left)
         for (const std::string& n : names) {
             std::string base;
             if (!ownAside(n, base) || !exists(dir + n) || (vita && !mine && trilogyName(n))) continue;
             const std::string old = dir + n, back = dir + base;
             if (!exists(back)) SDL_RenamePath(old.c_str(), back.c_str());
             else removeTree(old);
+        }
+        // (a <name>.cr1/ - a <name>.cr1.old/ put back by its last extension alone -: renamed <name> where that isn't
+        // there, nor a <name>.cr1.old or .cr-setup.old above that couldn't be put back - both kept for the next start;
+        // else left, logged - which of the two is the copy isn't known)
+        for (const std::string& n : names) {
+            std::string base;
+            if (!ownStripped(dir, kind, n, base)) continue;
+            if (!present(dir + base) && !present(dir + base + ownName("old")) && !present(dir + base + kLegacyOld))
+                SDL_RenamePath((dir + n).c_str(), (dir + base).c_str());
+            else SDL_Log("setup: %s%s left - %s (or a copy of it set aside) is there too", dir.c_str(), n.c_str(), base.c_str());
         }
         // (the trilogy's folder set aside as vita/PCSG00457.old - the four ports' name for it there; that exact name, no
         // other <name>.old - by a run of any of them cut short between its two renames: put back where no PCSG00457 is in
@@ -2458,7 +2550,7 @@ bool installDroppedAndroid(const SetupGame& g, const std::string& folder, bool q
         lastFailed() = Failed::Other; // (what this one's failure is, not an earlier's)
         {
             Progress bar(g.title, trf("Unpacking {0} ...", {baseName(b)}));
-            ok = unbundleAndroid(g, b, a, made, kept, &why, [&](double v) { bar.show(v); }, nullptr, &other);
+            ok = unbundleAndroid(g, b, a, made, kept, &why, [&](double v) { bar.show(v); }, nullptr, true, &other);
         }
         if (ok && !dropKept(a, kept)) // (android/.cr1.replacing can't be removed: not committed - undone below, tried again next start)
             ok = fail(&why, trf("{0}: can't be written", {a + kReplacing}), Failed::CantBeWritten);
@@ -2501,7 +2593,7 @@ bool installDroppedPatch(const SetupGame& g, const std::string& folder, bool qui
     if (archives.empty()) return false;
     bool inPlace = false; // (a translation of this game's there already - not any port's staged or set-aside copy)
     for (const std::string& n : namesIn(t))
-        inPlace = inPlace || (!n.empty() && n[0] != '.' && !namedEnding(n, ".part") && !namedEnding(n, ".old") && isDir(t + n) && g.patchOk(t + n + "/"));
+        inPlace = inPlace || (!leftoverFolder(n) && isDir(t + n) && g.patchOk(t + n + "/")); // (nor a <name>.cr1/ kept beside its <name>/)
     const std::string list = doneSoFar(t, inPlace);
     archives.erase(std::remove_if(archives.begin(), archives.end(), [&](const std::string& p) { return listed(list, doneLine(p)); }), archives.end());
     if (archives.empty()) return false;

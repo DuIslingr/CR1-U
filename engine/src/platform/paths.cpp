@@ -31,18 +31,30 @@ bool looksLikeData(const std::string& dir) {
     return SDL_GetPathInfo((dir + "sys.evt").c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
+// whether a folder's name is a setup's for a copy it is making or has set aside (setup.hpp): <name>.part, <name>.old -
+// any port's, tagged or not, a player's own set-aside copy among them - and <name>.cr1, a <name>.cr1.old an older sweep
+// put back by its last extension alone (a suffix the setup keeps for itself: README's folder rules)
+bool setupsName(const std::string& name) {
+    std::string n = name;
+    for (char& c : n) c = char(std::tolower(static_cast<unsigned char>(c)));
+    const auto ends = [&](const char* tail) {
+        const size_t k = std::strlen(tail);
+        return n.size() > k && n.compare(n.size() - k, k, tail) == 0;
+    };
+    return ends(".part") || ends(".old") || ends(".cr1");
+}
+
 // the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.cr1.part (an
 // unpacking or copy under way, or cut short) and <name>.cr1.old (the copy it replaces, set aside till the new one is
-// in) - nor any port's, nor an earlier build's (<name>.cr-setup.old, untagged ones): whatever ends .part, .old
-// (setup.hpp), a player's own set-aside copy among them
+// in) - nor any port's, nor an earlier build's (<name>.cr-setup.old, untagged ones), nor a <name>.cr1 left beside
+// its <name>: setupsName
 std::vector<std::string> subfolders(const std::string& dir) {
     std::vector<std::string> out;
     int count = 0;
     char** names = SDL_GlobDirectory(dir.c_str(), "*", 0, &count);
     for (int i = 0; names && i < count; ++i) {
         const std::string n = names[i];
-        const bool setups = (n.size() > 5 && n.compare(n.size() - 5, 5, ".part") == 0) || (n.size() > 4 && n.compare(n.size() - 4, 4, ".old") == 0);
-        if (!setups && isDir(dir + n)) out.push_back(withSlash(dir + n));
+        if (!setupsName(n) && isDir(dir + n)) out.push_back(withSlash(dir + n));
     }
     SDL_free(names);
     std::sort(out.begin(), out.end());
@@ -108,12 +120,7 @@ std::vector<std::string> releaseFolders(const char* kind) {
     return out;
 }
 
-bool leftoverFolder(const std::string& name) {
-    if (name.empty() || name[0] == '.') return true;
-    std::string n = name;
-    for (char& c : n) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return (n.size() > 5 && n.compare(n.size() - 5, 5, ".part") == 0) || (n.size() > 4 && n.compare(n.size() - 4, 4, ".old") == 0);
-}
+bool leftoverFolder(const std::string& name) { return name.empty() || name[0] == '.' || setupsName(name); }
 
 std::string findFanTranslation(const std::vector<std::string>& roots, bool& loose) {
     loose = false;

@@ -349,8 +349,16 @@ downloads already have these folders, each with a `README.txt`):
 - A hand-placed `.ipa` or Android `.xapk` / `.apks` is unpacked once, under a progress window, by the start that finds
   it - which then goes on with it (listed in that folder's `.cr1.unpacked`, so it isn't unpacked again); it can be deleted
   afterwards. A Vita dump in `vita/` is decrypted the same way and needs room for the decrypted copy.
+- `android/` can be shared with the other ports, so a bundle dropped there is unpacked only when it shows it is Chaos
+  Rings': the OBB is in it, or the package `com.square_enix.chaosrings.googleplay` is its file name or an entry's name
+  (`com.square_enix.chaosrings.googleplay.apk`, `Android/obb/com.square_enix.chaosrings.googleplay/`), or its
+  `manifest.json` / `info.json` / `meta.sai_v2.json` names it. Any other (only a `base.apk` in it, under a name of its
+  own) is skipped and listed, so it isn't tried again: choose it in the setup instead (its APK is checked there), or
+  unpack its APK into `android/` beside the OBB by hand.
 - Each release may sit one or two folders down (as it was unpacked or installed), and the folder names below `ios/`,
-  `android/` and `vita/` don't matter.
+  `android/`, `vita/` and `translation/` don't matter - but for names ending in `.part`, `.old` or `.cr1`, which the
+  setups keep for copies being made or set aside: such a folder is never read as a copy, and a `<name>.cr1/` is renamed
+  `<name>/` by the next start where that name is free.
 - Older places still work too: `dataHD/`, `data/`, `ChaosRingsHD.app/` or `Payload/` straight in the game folder.
 - For a copy kept elsewhere, use `--data`, `--vita` or `--android` (below), or pick the folder in **Options > Game**.
 - If nothing is found, the game tells you where it looked; put the files in and choose *Look again*.

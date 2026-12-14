@@ -32,7 +32,8 @@ std::vector<std::string> releaseFolders(const char* kind);
 
 // Whether a folder of this name is a setup's leftover, never searched for a translation: a hidden one (.cr1.unpack/,
 // an earlier build's or another port's .unpack/) or a staged or set-aside copy (<name>.part, <name>.old - any port's,
-// tagged or not: platform/setup.hpp)
+// tagged or not: platform/setup.hpp), or a <name>.cr1/ (a <name>.cr1.old/ an older sweep put back by its last extension
+// alone, kept beside a <name>/ - the start's recovery renames one without it)
 bool leftoverFolder(const std::string& name);
 
 // The fan translation in `roots` (each a folder, or a file itself - its sys.evt or cr1.psarc): the shallowest sys.evt (a
