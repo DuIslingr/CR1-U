@@ -10,6 +10,7 @@
 namespace crapp {
 
 void holdSkip(App& app, unsigned source, bool held) {
+    if (held && (app.optionsOpen || app.manualOpen || app.quitAsk)) return; // (no skip begun, nor a key's repeat, under them)
     app.skipHeld = held ? app.skipHeld | source : app.skipHeld & ~source;
     app.skipScene = app.skipHeld != 0;
 }

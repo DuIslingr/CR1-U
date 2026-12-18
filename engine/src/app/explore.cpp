@@ -6141,6 +6141,22 @@ int runSelfTest(App& app) {
             std::printf("Quit's question over a scene: X %s, the pad's square %s, a touch slid onto the corner %s, X after it %s\n",
                         keyHeld ? "SKIPS" : "held off", padHeld ? "SKIPS" : "held off", slidOn ? "SKIPS" : "held off",
                         skipsAfter ? "skips" : "DOESN'T SKIP");
+            // X held as V opens Options over the scene, and X's repeats under it: no skip (CRO-U's finding)
+            e.type = SDL_EVENT_KEY_DOWN, e.key.down = true, e.key.repeat = false;
+            SDL_AppEvent(&app, &e);
+            const bool heldBefore = app.skipScene;
+            app.optionsOpen = true, dropHeldInput(app);
+            e.key.repeat = true;
+            for (int i = 0; i < 3; ++i) SDL_AppEvent(&app, &e);
+            const bool underOptions = app.skipScene;
+            app.optionsOpen = false;
+            e.type = SDL_EVENT_KEY_UP, e.key.down = false, e.key.repeat = false;
+            SDL_AppEvent(&app, &e);
+            clearSkip(app);
+            app.pointerCancelled = keepCancelled;
+            problems += !heldBefore || underOptions;
+            std::printf("X held into Options over a scene: before %s, its repeats under Options %s\n",
+                        heldBefore ? "skips" : "DOESN'T SKIP", underOptions ? "SKIP" : "held off");
         }
         bool stoodDuringShopScript = false;
         if (app.havePlayer && app.player.actions.size() > 2) {
