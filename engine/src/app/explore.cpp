@@ -3939,16 +3939,29 @@ int touchSemanticsSelfTest(App& app) {
     const bool lit = campPressIn(app, wideRight(app), kPlateX, kPlateY, 136, 40);   // (still a frame: lit)
     pointer(SDL_EVENT_MOUSE_BUTTON_UP, kPlateX + 60, kPlateY + 20);
     expect(dark), expect(lit), expect(c.page == App::Camp::Items);
-    // ... a lift in a frame the finger moved in runs nothing
+    // ... a lift in a frame the finger moved in runs nothing - a slide past the slop, and back near where it went down
     app.campOpen = false;
     openCamp(app);
     c.anim = 100;
     pointer(SDL_EVENT_MOUSE_BUTTON_DOWN, kPlateX + 60, kPlateY + 20);
-    pointer(SDL_EVENT_MOUSE_MOTION, kPlateX + 62, kPlateY + 20);
-    pointer(SDL_EVENT_MOUSE_BUTTON_UP, kPlateX + 62, kPlateY + 20);
+    pointer(SDL_EVENT_MOUSE_MOTION, kPlateX + 72, kPlateY + 20);
+    pointer(SDL_EVENT_MOUSE_MOTION, kPlateX + 61, kPlateY + 20);
+    pointer(SDL_EVENT_MOUSE_BUTTON_UP, kPlateX + 61, kPlateY + 20);
     expect(c.page == App::Camp::Main);
     tap(kPlateX + 60, kPlateY + 20); // (and a still one does)
     expect(c.page == App::Camp::Items);
+    // ... and a finger's tremble within the slop isn't a move (#18: a phone's touch screen reports one at 120 - 240 Hz, and the
+    // taps' lifts ran nothing): down, a few sub-point moves and up, all in one game frame - the Items plate taps
+    app.campOpen = false;
+    openCamp(app);
+    c.anim = 100;
+    pointer(SDL_EVENT_MOUSE_BUTTON_DOWN, kPlateX + 60, kPlateY + 20);
+    pointer(SDL_EVENT_MOUSE_MOTION, kPlateX + 60.4f, kPlateY + 20.3f);
+    pointer(SDL_EVENT_MOUSE_MOTION, kPlateX + 61.5f, kPlateY + 19.2f);
+    pointer(SDL_EVENT_MOUSE_MOTION, kPlateX + 62.5f, kPlateY + 21.5f);
+    const bool trembleLit = campPressIn(app, wideRight(app), kPlateX, kPlateY, 136, 40); // (lit while held, too)
+    pointer(SDL_EVENT_MOUSE_BUTTON_UP, kPlateX + 62.5f, kPlateY + 21.5f);
+    expect(!app.fingerMoved && !app.touchSlid), expect(trembleLit), expect(c.page == App::Camp::Items);
     // A Camp notice's page turns on the press, the lift doing nothing more
     app.campOpen = false;
     openCamp(app);
@@ -4035,7 +4048,8 @@ int touchSemanticsSelfTest(App& app) {
     app.game = keepGame;
     app.playerChar = keepChar;
     std::printf("touch semantics: the Camp acts on the lift's box after a slide, nothing in a moving frame, notices on the press, "
-                "the victory / script taps on the lift, the last battle's MuScrList, the skip circle, Esc's quit question: %d problems%s\n", bad ? 1 : 0,
+                "the victory / script taps on the lift, the last battle's MuScrList, the skip circle, Esc's quit question, a finger's "
+                "tremble within the slop: %d problems%s\n", bad ? 1 : 0,
                 bad ? (" (checks " + std::to_string(bad) + ")").c_str() : "");
     return bad ? 1 : 0;
 }

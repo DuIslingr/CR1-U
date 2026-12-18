@@ -728,8 +728,15 @@ struct App {
     // touchesMoved (2.2.0 594-608) writes the finger's way to G+0x94 / 0x98, FUN_0001d044 clears it at _gameapp_prc's end
     // (1870): while it is set, _pad_chk_updw_box finds no touch lifting or held (14444-14449) - a menu's control doesn't
     // light, nor run on a lift, in a game frame in which the finger moved (the battle's _pad_chk_trg_up_box0 / box0 and
-    // the lists' drags have no such test). Set by a held touch's move, cleared each game frame and by a new touch
+    // the lists' drags have no such test). Set by a held touch's move, cleared each game frame and by a new touch.
+    // Not by a resting finger's tremble (#18): a phone's touch screen reports the finger's contact shifting by a few
+    // pixels at 120 - 240 Hz (an iPhone's UIKit, in points, hardly does), so nearly every tap had a move in its last
+    // game frame (50 ms) and its lift ran nothing - a tap had to be held still or tried again. A touch moves only once it
+    // has gone past kTouchSlop from where it went down (as Android's own tap slop); from then on any move counts
     bool fingerMoved = false;
+    bool touchSlid = false;                // (past the slop: a slide, every move counting from then on)
+    float touchDownPx = 0, touchDownPy = 0; // (where it went down: the frame's pixels)
+    static constexpr float kTouchSlop = 12; // (logical units - 6 of the game's 480 x 320 points; an S23 Ultra's ~6 dp)
     float fingerClock = 0;
     int countHeldSide = 0, countHeldFrames = 0; // a count's < or > held by a touch (_ComUty_NumCountProc's +0x14)
     float countClock = 0;

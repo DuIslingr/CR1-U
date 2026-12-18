@@ -20,6 +20,7 @@
 
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -1911,6 +1912,13 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
         app.pointerLast = true;
         app.pointerCancelled = false;
         app.fingerMoved = false; // (a new touch: the last one's way is gone with it)
+        { // (where it went down: its slop - App::kTouchSlop)
+            int ww = 0, wh = 0;
+            SDL_GetWindowSize(app.window, &ww, &wh);
+            app.touchSlid = false;
+            app.touchDownPx = event->button.x * (ww > 0 ? float(app.renderer.frameWidth()) / ww : 1.0f);
+            app.touchDownPy = event->button.y * (wh > 0 ? float(app.renderer.frameHeight()) / wh : 1.0f);
+        }
         if (event->button.button == SDL_BUTTON_LEFT) { // (ScrollCamera: touchesBegan's tapCount 2 - the double tap, a touch's or a click's)
             if (event->button.which != SDL_TOUCH_MOUSEID && !app.fingers.mouseHeld) app.fingers.mouseHeld = true, ++app.fingers.held;
             if (event->button.clicks >= 2) {
@@ -2121,7 +2129,14 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             SDL_GetWindowSize(app.window, &ww, &wh);
             const float fx = event->motion.x * (ww > 0 ? float(app.renderer.frameWidth()) / ww : 1.0f);
             const float fy = event->motion.y * (wh > 0 ? float(app.renderer.frameHeight()) / wh : 1.0f);
-            if (app.press.down ? fx != app.press.px || fy != app.press.py : fx != app.campPointer.curPx || fy != app.campPointer.curPy)
+            if (!app.touchSlid) { // (a finger's tremble within the slop isn't a move: #18)
+                float dx0, dy0, dx1, dy1;
+                app.renderer.toLogical(app.touchDownPx, app.touchDownPy, dx0, dy0);
+                app.renderer.toLogical(fx, fy, dx1, dy1);
+                app.touchSlid = std::hypot(dx1 - dx0, dy1 - dy0) > App::kTouchSlop;
+            }
+            if (app.touchSlid &&
+                (app.press.down ? fx != app.press.px || fy != app.press.py : fx != app.campPointer.curPx || fy != app.campPointer.curPy))
                 app.fingerMoved = true;
         }
         if (app.press.down) { // (the held control follows the finger)
