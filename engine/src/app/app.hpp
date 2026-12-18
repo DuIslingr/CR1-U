@@ -305,7 +305,7 @@ struct App {
     int titleStage = 0;                    // __menuu_TitlePrc: 0 the title's art alone, a tap away (state 1); 1 the plates (2..4);
                                            // 2 Start's plates leaving (5, 0x16 .. 0x18); 3 Scenarios / Options (6 .. 0xb)
     int titleSub = 0;                      // stage 3: 1 Scenarios, 2 Options (opened on the tap's frame + 1)
-    int quitAsk = 0, quitConfirm = 1;      // the title's Quit question (ours, the desktop's: CRO-U #16), No under the cursor
+    int quitAsk = 0, quitConfirm = 1;      // Quit's question (ours: the title's Quit, CRO-U #16; Esc / Back, #17), No under the cursor
     bool titleBack = false;                // stage 1 after a sub-menu: the strip back (TitlePrc 7 / 10), the plates 2 frames on
     int resumeIn = 0;                      // the Progress Tracker's Yes: frames of black left before the load (TitlePrc 0x16 / 0x17)
     int titleReturnIn = 0;                 // Options' Return to Title: frames of black left before the title (OptionPrc 0x18 / 0x19)
@@ -1689,7 +1689,8 @@ void menuPoint(const App& app, float lx, float ly, float& mx, float& my);
 // A menu's held touch (App::press): its screen, and whether it is now inside a control's box - in menu
 // units of the group drawn from `origin` (uiX, wideLeft, wideRight)
 enum PressScreen { kPressNone = 0, kPressSave, kPressCharSelect, kPressCamp, kPressLastBattle, kPressWorld, kPressShop,
-                   kPressBattle, kPressResume, kPressTitle, kPressChoice, kPressHistory, kPressOptions, kPressMap };
+                   kPressBattle, kPressResume, kPressTitle, kPressChoice, kPressHistory, kPressOptions, kPressMap,
+                   kPressQuit };
 bool pressIn(const App& app, int screen, float origin, float x, float y, float w, float h);
 // The keys' and pad's cursor plate: lit without a touch (2.2.0 lights only the plate a finger holds); the
 // Vita copy as the game keeps its cursor
@@ -1921,7 +1922,14 @@ bool titlePlatesLive(const App& app);
 struct TitleWins { float logo = 0, strip = 0; CampWin plates{0, 240}; };
 TitleWins titleWindows(const App& app);
 int timingSelfTest(App& app);
-bool titleKey(App& app, SDL_Keycode key);
+void titleKey(App& app, SDL_Keycode key);
+// Quit's question (Esc / Back, the desktop title's Quit: #17, CRO-U #16) - the title's, or over the field
+void openQuitAsk(App& app);
+bool quitAskOver(const App& app);
+void quitAskKey(App& app, SDL_Keycode key);
+void quitAskClick(App& app, float px, float py);
+void quitAnswer(App& app, bool yes, bool cancelled = false);
+void drawQuitAsk(App& app);
 float titlePlateY(int i);
 void titleClick(App& app, float px, float py);
 

@@ -213,7 +213,7 @@ Input).
 |---|---|
 | W A S D (Shift runs) | walk; in menus, the cursor, as the arrow keys |
 | E / Enter / Space | examine, confirm, turn the page |
-| Esc / Backspace | cancel, back, answer No (on the field itself Esc quits) |
+| Esc / Backspace | cancel, back, answer No (on the field and the title, Esc and Android's Back ask before quitting) |
 | K | the Camp |
 | R | the corner bar; J switches this pair's encounters once skill 170 is known |
 | X | skip a scene's text |
