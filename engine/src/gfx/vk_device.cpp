@@ -1987,6 +1987,15 @@ private:
         destroySwapchain();
         swapchain_ = sc;
         swapExtent_ = extent;
+        { // (logged when it differs from the last one logged: a phone's log shows whether a picture could be shown at all)
+            static VkExtent2D logged{};
+            static uint32_t loggedTransform = 0;
+            if (extent.width != logged.width || extent.height != logged.height || uint32_t(caps.currentTransform) != loggedTransform) {
+                logged = extent, loggedTransform = uint32_t(caps.currentTransform);
+                SDL_Log("vulkan: swapchain %ux%u (window %dx%d px), transform %u, present mode %d", extent.width, extent.height, w, h,
+                        loggedTransform, int(mode));
+            }
+        }
         vkGetSwapchainImagesKHR(device_, swapchain_, &n, nullptr);
         swapImages_.resize(n);
         vkGetSwapchainImagesKHR(device_, swapchain_, &n, swapImages_.data());

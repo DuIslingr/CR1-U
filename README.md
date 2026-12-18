@@ -398,7 +398,8 @@ Some common problems first:
 
 Otherwise open an [issue](https://github.com/DuIslingr/CR1-U/issues) and say what you did, what you expected and what
 happened. Attach `chaosrings.log` from your [user folder](#where-things-are-stored) (on iOS it is in the app's folder in
-the Files app; Android writes no log file), say where in the game it happened and, if you can, add a save from just
+the Files app; on Android in the game folder, `Android/data/local.preservation.chaosrings/files/`, beside `ios/` and
+`android/`), say where in the game it happened and, if you can, add a save from just
 before it (`data.dat`). Mention which copy of the game you use, your system, GPU and driver.
 
 **Never attach game files** or your copy of the game.

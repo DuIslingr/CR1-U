@@ -468,8 +468,9 @@ using namespace crapp;
 // The desktop builds' log file (a WIN32 GUI build has no console, nor has a double-click launch elsewhere): SDL's log
 // teed into chaosrings.log in the profile folder (cr::saveDir), the previous start's kept as chaosrings.prev.log; not
 // for the tests, captures or exports (their output is their own). Chains to the output function before it.
-// iOS's too: into the app's Documents (the game folder, seen in the Files app and over USB) - no console there
-#if !defined(SDL_PLATFORM_ANDROID)
+// iOS's too: into the app's Documents (the game folder, seen in the Files app and over USB) - no console there. Android's
+// too, into its game folder (Android/data/local.preservation.chaosrings/files/, seen in a file manager and over USB):
+// logcat needs a computer and adb, and a start that shows nothing (CR1-U #10's black screen) left the player no log
 static FILE* gLogFile = nullptr;
 static SDL_LogOutputFunction gLogNext = nullptr;
 static void* gLogNextData = nullptr;
@@ -488,7 +489,7 @@ static void startLogFile(int argc, char** argv) {
     for (int i = 1; i < argc; ++i)
         for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models"})
             if (SDL_strcmp(argv[i], f) == 0) return;
-#ifdef SDL_PLATFORM_IOS
+#if defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_ANDROID)
     const std::vector<std::string> g = cr::gameFolders();
     const std::string dir = g.empty() ? cr::saveDir() : g.front();
 #else
@@ -502,9 +503,6 @@ static void startLogFile(int argc, char** argv) {
     SDL_GetLogOutputFunction(&gLogNext, &gLogNextData);
     SDL_SetLogOutputFunction(logTee, nullptr);
 }
-#else
-static void startLogFile(int, char**) {}
-#endif
 
 static cr::SetupGame crSetupGame() {
     cr::SetupGame setup;
