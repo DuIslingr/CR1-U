@@ -1575,8 +1575,10 @@ void drawOptions(App& app, float, float) {
     if (app.showHud) // (our key hints: off in a Release build, F3)
         m.text("Up/Down  Left/Right  Enter  Q/E or PgUp/PgDn: page  Esc: back", 20, 372, false, ab * 0.8f, 9);
     if (app.saveImport.active()) {
+        float L = 0, T = 0, R = 0, B = 0; // (the whole frame darkened, as Quit's question: drawQuitBoard)
+        r.toLogical(0, 0, L, T), r.toLogical(float(r.frameWidth()), float(r.frameHeight()), R, B);
         r.setOrigin(0);
-        r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 0.75f);
+        r.fillRect(L, T, R - L, B - T, 0, 0, 0, 0.75f);
         r.setOrigin(r.uiX());
         m.picture(12, 0, 220, 1);
         std::string message = app.saveImport.state == vitaimport::Session::Picking
@@ -2117,8 +2119,10 @@ void drawExclamation(App& app) {
     if (!app.exclamation) return;
     if (!app.game.flag(0)) { app.exclamation = false; return; }
     cr::Renderer& r = app.renderer;
+    float L = 0, T = 0, R = 0, B = 0; // (the whole frame, as Quit's question: drawQuitBoard)
+    r.toLogical(0, 0, L, T), r.toLogical(float(r.frameWidth()), float(r.frameHeight()), R, B);
     r.setOrigin(0);
-    r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, float(0xc0) / 255.0f);
+    r.fillRect(L, T, R - L, B - T, 0, 0, 0, float(0xc0) / 255.0f);
     r.setOrigin(r.uiX());
     if (!app.windowTex.id) return;
     app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
@@ -2149,8 +2153,10 @@ void drawFrontFade(App& app) {
     if (a <= 0.001f) return;
     cr::Renderer& r = app.renderer;
     const float keep = r.origin();
+    float L = 0, T = 0, R = 0, B = 0; // (the whole frame, as Quit's question: drawQuitBoard)
+    r.toLogical(0, 0, L, T), r.toLogical(float(r.frameWidth()), float(r.frameHeight()), R, B);
     r.setOrigin(0);
-    r.fillRect(0, 0, r.screenW(), float(cr::Renderer::kLogicalH), app.fadeGrey, app.fadeGrey, app.fadeGrey, a);
+    r.fillRect(L, T, R - L, B - T, app.fadeGrey, app.fadeGrey, app.fadeGrey, a);
     r.setOrigin(keep);
     app.order2d.frontFade = ++app.order2d.seq;
 }
