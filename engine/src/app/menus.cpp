@@ -5522,8 +5522,12 @@ float titlePlateY(int i) { return kTitlePlates == 4 ? 96 + 48.0f * float(i) : 11
 // - the title's (`screen` kPressTitle) or the field's (kPressQuit)
 static void drawQuitBoard(App& app, cr::MenuPainter& m, int screen) {
     cr::Renderer& r = app.renderer;
+    // (the whole frame darkened, its corners in logical units: the logical screen alone is narrower than the window
+    // with Widescreen off, and over a painted room reaching past it a bright band was left at the side)
+    float L = 0, T = 0, R = 0, B = 0;
+    r.toLogical(0, 0, L, T), r.toLogical(float(r.frameWidth()), float(r.frameHeight()), R, B);
     r.setOrigin(0);
-    r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 0.75f);
+    r.fillRect(L, T, R - L, B - T, 0, 0, 0, 0.75f);
     r.setOrigin(r.uiX());
     m.picture(12, 0, 220, 1);
     m.text(tr("Quit the game?"), 24, 235, false, 1, 14);
