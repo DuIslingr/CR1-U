@@ -213,7 +213,7 @@ Input).
 |---|---|
 | W A S D (Shift runs) | walk; in menus, the cursor, as the arrow keys |
 | E / Enter / Space | examine, confirm, turn the page |
-| Esc / Backspace | cancel, back, answer No (on the field itself Esc quits) |
+| Esc / Backspace | cancel, back, answer No (on the field and the title, Esc and Android's Back ask before quitting) |
 | K | the Camp |
 | R | the corner bar; J switches this pair's encounters once skill 170 is known |
 | X | skip a scene's text |
@@ -319,6 +319,8 @@ be written (a system install), for the AppImage, on phones, and for a macOS `.ap
 | Linux | `~/.local/share/preservation/ChaosRingsHD/` |
 | Windows | `%APPDATA%\preservation\ChaosRingsHD\` |
 | macOS | `~/Library/Application Support/preservation/ChaosRingsHD/` |
+| Android | the app's private storage, `/data/user/0/local.preservation.chaosrings/files/` - only the app can reach it (not a file manager or USB, unless the phone is rooted), and uninstalling the app removes it; no `preservation/ChaosRingsHD/` folder is made there or in `Android/data/`, which is the game folder (below), not the save folder |
+| iOS | the app's private `Library/Application Support/preservation/ChaosRingsHD/` (not shown in the Files app) |
 | Started from [RecompLauncher](https://recomplauncher.com) | `recompdata/` in the game's folder - it wins over all the others |
 
 The first portable start copies the saves (`.dat`) and `settings.ini` of an earlier per-user install (they stay there

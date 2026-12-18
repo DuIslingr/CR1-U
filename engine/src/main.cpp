@@ -20,6 +20,7 @@
 
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -92,7 +93,7 @@ void videoArgs(App& app, int argc, char** argv) {
 // A screen that takes the cursor keys (else, on the field, the stick walks and the arrows would be
 // the viewer's own keys)
 bool padMenus(const App& app) {
-    return app.optionsOpen || app.manualOpen || app.scenariosOpen || app.saveScreen.open || app.charSelectOpen || app.campOpen ||
+    return app.quitAsk || app.optionsOpen || app.manualOpen || app.scenariosOpen || app.saveScreen.open || app.charSelectOpen || app.campOpen ||
            app.lastBattle.open || (app.shop.open && app.shop.phase != App::Shop::Talk) || app.resumePrompt ||
            (app.mode == Mode::Maps && (app.titleOpen || app.battle.active || app.worldChoiceOpen || app.choiceFlag >= 0)) ||
            app.puzzle.pkState == 1;
@@ -103,6 +104,7 @@ bool padField(const App& app) { // the field itself, nothing over it
 }
 // The menu a touch goes down on (the mouse-down's order)
 int pressScreen(const App& app) {
+    if (quitAskOver(app)) return kPressQuit; // (over everything: Esc / Back's question)
     if (app.saveScreen.open) return kPressSave;
     if (app.charSelectOpen) return kPressCharSelect;
     if (app.campOpen) return kPressCamp;
@@ -144,6 +146,7 @@ void pressRelease(App& app, int screen, float px, float py) {
         break;
     case kPressOptions: optionsClick(app, px, py); break;
     case kPressMap: closeMapScreen(app); break; // (__menuu_MapPrc 1: the whole screen's box)
+    case kPressQuit: quitAskClick(app, px, py); break; // Quit's question: Yes / No
     default: break;
     }
 }
@@ -181,9 +184,10 @@ void padKey(App& app, SDL_Keycode key) { // the button as its key, through the s
     SDL_AppEvent(&app, &e);
     app.padKeyNow = keep;
 }
-// The title's "touch to start" in front, nothing over it
+// The title's "touch to start" in front, nothing over it (Quit's question there, Esc / Back's: its × is No, not a start's
+// Enter that would take Yes - CodeRabbit, PR #20)
 bool titleTapFront(const App& app) {
-    return app.mode == Mode::Maps && app.titleOpen && app.titleStage == 0 && !app.resumePrompt && !app.resumeNotice &&
+    return app.mode == Mode::Maps && app.titleOpen && app.titleStage == 0 && !app.quitAsk && !app.resumePrompt && !app.resumeNotice &&
            !app.optionsOpen && !app.manualOpen && !app.scenariosOpen && !app.saveScreen.open && !app.charSelectOpen;
 }
 void padButton(App& app, int b) {
@@ -218,7 +222,7 @@ void padButton(App& app, int b) {
         return;
     case SDL_GAMEPAD_BUTTON_WEST: // □: text skipped; in a puzzle room, the ability
         if (padField(app) && puzzle) padKey(app, SDLK_T);
-        else if (app.mode == Mode::Maps && app.runner.running()) holdSkip(app, kSkipPad, true); // (up: SDL_EVENT_GAMEPAD_BUTTON_UP)
+        else if (app.mode == Mode::Maps && app.runner.running() && !app.quitAsk) holdSkip(app, kSkipPad, true); // (up: SDL_EVENT_GAMEPAD_BUTTON_UP)
         return;
     // L / R: a page back / on (Options' arrows), the Camp's and the shop's arrows and counts (ComUty_BackButtonProc
     // mode 2, _ComUty_NumCountProc: 0x100 / 0x200); the field leaves them be (the viewer's map stepping)
@@ -235,7 +239,7 @@ void padButton(App& app, int b) {
     default: break;
     }
     if (confirm) padKey(app, SDLK_RETURN);
-    else if (cancel && (padMenus(app) || app.mapScreen.open || app.staffRoll.open)) padKey(app, SDLK_ESCAPE); // (not on the field: Esc quits)
+    else if (cancel && (padMenus(app) || app.mapScreen.open || app.staffRoll.open)) padKey(app, SDLK_ESCAPE); // (not on the field: Esc asks to quit)
 }
 bool padLive(App& app) {
     if (!app.pad) return false;
@@ -440,21 +444,10 @@ void padStep(App& app, float dt) {
 // Called only on the game thread. Lifecycle-thread notifications merely set inputCancel.
 void consumeInputCancel(App& app) {
     if (SDL_GetCurrentThreadID() != app.gameThread || !app.inputCancel.consume()) return;
-    app.dragging = app.optionsBarDrag = false;
-    app.campPointer = App::CampPointer();
-    app.manualPointer = App::ManualPointer();
-    app.optionsGauge = App::OptGauge();
-    app.press = App::Press();
-    app.touchPad = App::TouchPad();
-    app.tapPending = app.tapArmed = false;
-    clearSkip(app);
+    dropHeldInput(app);
     app.padHeld = -1, app.padHeldFor = 0;
     app.padHeldOver.cancel();
-    app.pointerCancelled = true;
-    app.puzzle.tapX = app.puzzle.tapY = -1;
-    app.puzzle.tap = App::Puzzle::Tap(); // (CheckTap: the touch gone)
     app.fingers = App::Fingers();
-    if (app.puzzle.pkState == 1 && app.puzzle.pkFromX > -1e8f) app.puzzle.pkPointerCancelled = true, app.puzzle.pkHeld = false;
 }
 
 // SDL's mobile callbacks may arrive off-thread. Rebuild GL objects only on
@@ -1687,7 +1680,8 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
         app.pointerLast = false;
         // X holds the skip corner wherever a scene runs - a battle's talk too, whose key handler
         // takes every key before the switch below (seen in metastigma's fork, 8a3aa5d)
-        if (event->key.key == SDLK_X && app.mode == Mode::Maps && app.runner.running()) holdSkip(app, kSkipKey, true);
+        // (not under Quit's question: the scene behind it doesn't race on - CodeRabbit, PR #20)
+        if (event->key.key == SDLK_X && app.mode == Mode::Maps && app.runner.running() && !app.quitAsk) holdSkip(app, kSkipKey, true);
         if (event->key.key == SDLK_F11 || ((event->key.key == SDLK_RETURN || event->key.key == SDLK_KP_ENTER) && (event->key.mod & SDL_KMOD_ALT))) {
             if (!event->key.repeat) toggleFullscreen(app); // (windowed <-> fullscreen for the session; Options' Display is the saved one)
             break; // (anywhere: the logos too)
@@ -1701,10 +1695,14 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
         if (event->key.key == SDLK_F3) { app.showHud = !app.showHud; saveMix(app); break; } // the saved Control Hints setting
         if (event->key.key == SDLK_V && !app.manualOpen && !app.scenariosOpen && !app.quitAsk) { // the Options screen
             // (a touch held as it opens or shuts goes with it: a gauge held, not set - its next click Back's again -, a
-            // Yes / No plate under the Options not answered as it lifts)
-            app.press = App::Press(), app.optionsGauge = App::OptGauge(), app.optionsBarDrag = false;
+            // Yes / No plate under the Options not answered as it lifts, a puzzle block's tap not taken behind them)
+            dropHeldInput(app);
             if (app.optionsOpen) app.optionsOpen = false;
             else openOptions(app, 0);
+            break;
+        }
+        if (quitAskOver(app)) { // Quit's question over the field: its keys alone
+            quitAskKey(app, event->key.key);
             break;
         }
         if (app.manualOpen) {
@@ -1800,12 +1798,13 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
         }
         if (event->key.key == SDLK_K && app.mode == Mode::Maps && app.havePlayer && !app.titleOpen && !app.booting &&
             !app.runner.running() && app.dialogue.empty() && !app.battle.active && !app.itemWindowOpen) {
+            dropHeldInput(app); // (a touch held as it opens: nothing behind the Camp as it lifts)
             openCamp(app); // the Camp menu
             menuSound(app, se::kCampOpen);
             break;
         }
         if (app.mode == Mode::Maps && app.titleOpen) {
-            if (!titleKey(app, event->key.key) && !app.padKeyNow) return SDL_APP_SUCCESS; // (Esc quits - the keyboard's, not the pad's ×)
+            titleKey(app, event->key.key); // (Esc / Back ask first - the keyboard's and Android's, not the pad's ×)
             break;
         }
         if (app.mode == Mode::Maps && app.battle.active) {
@@ -1827,7 +1826,11 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             }
         }
         switch (event->key.key) {
-        case SDLK_ESCAPE: case SDLK_AC_BACK: if (app.padKeyNow) break; return SDL_APP_SUCCESS; // (the pad's × never quits)
+        case SDLK_ESCAPE: case SDLK_AC_BACK: // Quit's question (#17: Esc / Android's Back quit at once); the viewer's quits
+            if (app.padKeyNow) break;           // (the pad's × never quits)
+            if (app.viewer || !app.windowTex.id) return SDL_APP_SUCCESS;
+            openQuitAsk(app);
+            break;
         // (the viewer's stepping: a game's field leaves them alone - the pad's L / R send PgUp / PgDn,
         // and the arrow keys or L / R on the field changed the map, ten at a time)
         case SDLK_RIGHT: if (app.viewer) step(app, 1); break;
@@ -1901,6 +1904,13 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
         app.pointerLast = true;
         app.pointerCancelled = false;
         app.fingerMoved = false; // (a new touch: the last one's way is gone with it)
+        { // (where it went down: its slop - App::kTouchSlop)
+            int ww = 0, wh = 0;
+            SDL_GetWindowSize(app.window, &ww, &wh);
+            app.touchSlid = false;
+            app.touchDownPx = event->button.x * (ww > 0 ? float(app.renderer.frameWidth()) / ww : 1.0f);
+            app.touchDownPy = event->button.y * (wh > 0 ? float(app.renderer.frameHeight()) / wh : 1.0f);
+        }
         if (event->button.button == SDL_BUTTON_LEFT) { // (ScrollCamera: touchesBegan's tapCount 2 - the double tap, a touch's or a click's)
             if (event->button.which != SDL_TOUCH_MOUSEID && !app.fingers.mouseHeld) app.fingers.mouseHeld = true, ++app.fingers.held;
             if (event->button.clicks >= 2) {
@@ -1910,6 +1920,13 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
                 app.fingers.x = event->button.x * (ww > 0 ? float(app.renderer.frameWidth()) / ww : 1);
                 app.fingers.y = event->button.y * (wh > 0 ? float(app.renderer.frameHeight()) / wh : 1);
             }
+        }
+        if (quitAskOver(app)) { // Quit's question over the field: its plates held, answered as the touch lifts (pressRelease)
+            int ww = 0, wh = 0;
+            SDL_GetWindowSize(app.window, &ww, &wh);
+            app.press = App::Press{true, kPressQuit, event->button.x * (ww > 0 ? float(app.renderer.frameWidth()) / ww : 1.0f),
+                                   event->button.y * (wh > 0 ? float(app.renderer.frameHeight()) / wh : 1.0f)};
+            break;
         }
         if (app.puzzle.pkPointerCancelled && app.puzzle.pkState == 1) {
             int ww = 0, wh = 0;
@@ -2066,7 +2083,7 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             // shop, the World Select, the last battle, the title and Options test it past their lists' / gauges' lifts;
             // the battle's _pad_chk_trg_up_box0 has no such test)
             const bool gated = pr.screen == kPressSave || pr.screen == kPressCharSelect || pr.screen == kPressResume ||
-                               pr.screen == kPressChoice || pr.screen == kPressHistory || pr.screen == kPressMap;
+                               pr.screen == kPressChoice || pr.screen == kPressHistory || pr.screen == kPressMap || pr.screen == kPressQuit;
             if (same && !(gated && app.fingerMoved)) pressRelease(app, pr.screen, px, py);
             break;
         }
@@ -2104,7 +2121,14 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             SDL_GetWindowSize(app.window, &ww, &wh);
             const float fx = event->motion.x * (ww > 0 ? float(app.renderer.frameWidth()) / ww : 1.0f);
             const float fy = event->motion.y * (wh > 0 ? float(app.renderer.frameHeight()) / wh : 1.0f);
-            if (app.press.down ? fx != app.press.px || fy != app.press.py : fx != app.campPointer.curPx || fy != app.campPointer.curPy)
+            if (!app.touchSlid) { // (a finger's tremble within the slop isn't a move: #18)
+                float dx0, dy0, dx1, dy1;
+                app.renderer.toLogical(app.touchDownPx, app.touchDownPy, dx0, dy0);
+                app.renderer.toLogical(fx, fy, dx1, dy1);
+                app.touchSlid = std::hypot(dx1 - dx0, dy1 - dy0) > App::kTouchSlop;
+            }
+            if (app.touchSlid &&
+                (app.press.down ? fx != app.press.px || fy != app.press.py : fx != app.campPointer.curPx || fy != app.campPointer.curPy))
                 app.fingerMoved = true;
         }
         if (app.press.down) { // (the held control follows the finger)
@@ -2120,9 +2144,9 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             puzzle::drag(app, event->motion.x * (ww > 0 ? float(app.renderer.frameWidth()) / float(ww) : 1.0f),
                          event->motion.y * (wh > 0 ? float(app.renderer.frameHeight()) / float(wh) : 1.0f));
         }
-        if (app.mode == Mode::Maps && app.runner.running() && (event->motion.state & SDL_BUTTON_LMASK)) {
+        if (app.mode == Mode::Maps && app.runner.running() && !app.quitAsk && (event->motion.state & SDL_BUTTON_LMASK)) {
             // (pad_chk_circle tests where the held touch is now: one slid off the corner stops the
-            // skip, one slid onto it starts it)
+            // skip, one slid onto it starts it - not under Quit's question)
             int ww = 0, wh = 0;
             SDL_GetWindowSize(app.window, &ww, &wh);
             float lx, ly;

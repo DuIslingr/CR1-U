@@ -201,6 +201,13 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" > /dev/null
           gradle assembleRelease --no-daemon -PndkVersion=$(basename "$ANDROID_NDK_LATEST_HOME")
+      - name: The launcher icon (the port's own - none, and Android shows its default robot)
+        run: |
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump badging android/app/build/outputs/apk/release/app-release.apk | grep -E "^application: |application-icon-" | tee badging.txt
+          grep -q "^application: .* icon='res/" badging.txt # (a release build shortens the file's path: res/<xx>.xml)
+          "$aapt2" dump resources android/app/build/outputs/apk/release/app-release.apk | grep -A7 "mipmap/ic_launcher" | tee icon.txt
+          grep -q "anydpi-v26" icon.txt && grep -q "mdpi" icon.txt # (the adaptive one, and Android 7's PNGs)
       - name: Signed with the release key (its certificate's SHA-256; else a build can't update the last)
         if: env.ANDROID_KEYSTORE_FILE != ''
         run: |

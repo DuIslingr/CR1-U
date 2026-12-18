@@ -5519,26 +5519,74 @@ constexpr int kTitlePlates = 4;
 float titlePlateY(int i) { return kTitlePlates == 4 ? 96 + 48.0f * float(i) : 114 + 56.0f * float(i); }
 
 // Quit's question (OptionPrc 9's board, as Options asks): the screen darkened, the message window, Yes / No at (336, 104 / 160)
-static void drawQuitBoard(App& app, cr::MenuPainter& m) {
+// - the title's (`screen` kPressTitle) or the field's (kPressQuit)
+static void drawQuitBoard(App& app, cr::MenuPainter& m, int screen) {
     cr::Renderer& r = app.renderer;
     r.setOrigin(0);
     r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 0.75f);
     r.setOrigin(r.uiX());
     m.picture(12, 0, 220, 1);
     m.text(tr("Quit the game?"), 24, 235, false, 1, 14);
-    const bool hy = pressIn(app, kPressTitle, r.uiX(), 336, 104, 136, 40), hn = pressIn(app, kPressTitle, r.uiX(), 336, 160, 136, 40);
+    const bool hy = pressIn(app, screen, r.uiX(), 336, 104, 136, 40), hn = pressIn(app, screen, r.uiX(), 336, 160, 136, 40);
     m.plate(336, 104, 0, 0, hy || (!hn && app.quitConfirm == 0), 1, false);
     m.plate(336, 160, 1, 1, hn || (!hy && app.quitConfirm == 1), 1, false);
 }
 
-// Quit's question answered: Yes - the app closes, as its window's close button does; No - the plates again
-static void titleQuitAnswer(App& app, bool yes, bool cancelled = false) {
+// Quit's question answered: Yes - the app closes, as its window's close button does; No - the title's plates or the
+// field again
+void quitAnswer(App& app, bool yes, bool cancelled) {
     app.quitAsk = 0;
+    app.press = App::Press();
     menuSound(app, cancelled ? se::kBack : se::kChoose);
     if (!yes) return;
     SDL_Event quit{};
     quit.type = SDL_EVENT_QUIT;
     SDL_PushEvent(&quit);
+}
+
+// Esc / Back (Android's) asks before the game closes (#17: they quit at once - the original has neither key), the title's
+// Quit plate too: No under the cursor. A touch held as it opens does nothing as it lifts - not a plate's answer, nor the
+// field's behind it (a puzzle block's tap: its ESP spent, blocks changed over behind the question - CodeRabbit, PR #20)
+void openQuitAsk(App& app) {
+    app.quitAsk = 1, app.quitConfirm = 1;
+    dropHeldInput(app);
+    menuSound(app, se::kChoose);
+}
+
+// Quit's question over the field (or whatever is on screen but the title, which draws its own)
+bool quitAskOver(const App& app) { return app.quitAsk && !(app.mode == Mode::Maps && app.titleOpen); }
+
+// Quit's question's keys: the cursor, Yes / No, Esc / Back for No
+void quitAskKey(App& app, SDL_Keycode key) {
+    switch (key) {
+    case SDLK_UP: case SDLK_DOWN: case SDLK_LEFT: case SDLK_RIGHT: case SDLK_W: case SDLK_S: case SDLK_A: case SDLK_D:
+        app.quitConfirm ^= 1, menuSound(app, se::kCursor);
+        break;
+    case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: case SDLK_E: quitAnswer(app, app.quitConfirm == 0); break;
+    case SDLK_ESCAPE: case SDLK_BACKSPACE: case SDLK_AC_BACK: quitAnswer(app, false, true); break;
+    default: break;
+    }
+}
+
+// Quit's question's plates (0x88 x 0x28) under a click or a touch's lift (the frame's pixels)
+void quitAskClick(App& app, float px, float py) {
+    float lx, ly, mx, my;
+    app.renderer.toLogical(px, py, lx, ly);
+    menuPointAt(app, lx, ly, app.renderer.uiX(), mx, my);
+    if (mx >= 336 && mx < 472 && my >= 104 && my < 144) quitAnswer(app, true);
+    else if (mx >= 336 && mx < 472 && my >= 160 && my < 200) quitAnswer(app, false);
+}
+
+// Quit's question over the field: the title's board, a touch's plate lit while held there (kPressQuit)
+void drawQuitAsk(App& app) {
+    if (!quitAskOver(app) || !app.windowTex.id) return;
+    cr::MenuPainter& m = app.menu;
+    m.begin(app.renderer, app.windowTex, &app.font, app.cleanTextOutline);
+    {
+        const PhoneMenu phoneMenu(app, m);
+        drawQuitBoard(app, m, kPressQuit);
+    }
+    app.renderer.setOrigin(app.renderer.uiX());
 }
 
 // TitleSet / TitlePut: title1.mct (slot 0x11) and chaos.mct (0x12) - window 0 the "Please Touch" line
@@ -5638,7 +5686,7 @@ void drawTitleMenu(App& app) {
             else m.plate(328 + tw.plates.dx, titlePlateY(i), kTitleIcons[i], kTitleWords[i], lit, pt, !titleChoiceReady(i));
         }
     }
-    if (app.quitAsk) drawQuitBoard(app, m);
+    if (app.quitAsk) drawQuitBoard(app, m, kPressTitle);
     app.renderer.setOrigin(wideLeft(app));
     if (keyHints(app) && !app.resumeNotice && !app.resumePrompt && !app.quitAsk) // (our key hints)
         m.text(plates ? "Up/Down  Enter  V: Options  Esc: quit" : "Enter: start  Esc: quit", 20, 360, false, t * 0.8f, 9);
@@ -5685,37 +5733,29 @@ void titleChoose(App& app, int i) {
     app.titleStage = 2, app.titleAnim = 0;
 }
 
-// Keys on the title; false = quit
-bool titleKey(App& app, SDL_Keycode key) {
+// Keys on the title
+void titleKey(App& app, SDL_Keycode key) {
     if (app.resumeNotice) { // "About Progress Tracker": a page out, or the next
         if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE || key == SDLK_E) tapDialogue(app);
-        return true;
+        return;
     }
-    if (app.resumePrompt) return true; // (its windows going: nothing to answer)
-    if (app.quitAsk) { // Quit's question: Yes / No
-        switch (key) {
-        case SDLK_UP: case SDLK_DOWN: case SDLK_LEFT: case SDLK_RIGHT: case SDLK_W: case SDLK_S: case SDLK_A: case SDLK_D:
-            app.quitConfirm ^= 1, menuSound(app, se::kCursor);
-            break;
-        case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: case SDLK_E: titleQuitAnswer(app, app.quitConfirm == 0); break;
-        case SDLK_ESCAPE: case SDLK_BACKSPACE: case SDLK_AC_BACK: titleQuitAnswer(app, false, true); break;
-        default: break;
-        }
-        return true;
-    }
+    if (app.resumePrompt) return; // (its windows going: nothing to answer)
+    if (app.quitAsk) { quitAskKey(app, key); return; } // Quit's question: Yes / No
     // (the Vita's __menuu_TitlePrc 1: 0xf008 - □ △ ○ × START, no D-pad; the pad's D-pad comes as the arrows)
     const bool padArrow = app.padKeyNow && (key == SDLK_UP || key == SDLK_DOWN || key == SDLK_LEFT || key == SDLK_RIGHT);
     const bool padShoulder = app.padKeyNow && (key == SDLK_PAGEUP || key == SDLK_PAGEDOWN); // (L / R: not in 0xf008)
-    if (app.titleStage == 0 && key != SDLK_ESCAPE && key != SDLK_AC_BACK) { if (!padArrow && !padShoulder) titleTap(app); return true; }
-    if (!titlePlatesLive(app) && key != SDLK_ESCAPE && key != SDLK_AC_BACK) return true;
+    // (Esc / Back: Quit's question - the keyboard's and Android's Back, not the pad's ×; on the art or the plates, not
+    // while they go)
+    const bool quit = (key == SDLK_ESCAPE || key == SDLK_AC_BACK) && !app.padKeyNow;
+    if (quit && (app.titleStage == 0 || app.titleStage == 1)) { openQuitAsk(app); return; }
+    if (app.titleStage == 0 && key != SDLK_ESCAPE && key != SDLK_AC_BACK) { if (!padArrow && !padShoulder) titleTap(app); return; }
+    if (!titlePlatesLive(app)) return;
     switch (key) {
     case SDLK_UP: case SDLK_W: app.titleCursor = (app.titleCursor + kTitlePlates - 1) % kTitlePlates; menuSound(app, se::kCursor); break;
     case SDLK_DOWN: case SDLK_S: app.titleCursor = (app.titleCursor + 1) % kTitlePlates; menuSound(app, se::kCursor); break;
     case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: case SDLK_E: titleChoose(app, app.titleCursor); break;
-    case SDLK_ESCAPE: case SDLK_AC_BACK: return false;
     default: break;
     }
-    return true;
 }
 
 void titleClick(App& app, float px, float py) {
@@ -5723,15 +5763,13 @@ void titleClick(App& app, float px, float py) {
     app.renderer.toLogical(px, py, lx, ly);
     if (app.resumeNotice) return; // (the message window: its pages turn on the press - _PrcMsg, main.cpp's mouse-down)
     if (app.resumePrompt) return;
+    if (app.quitAsk) { // Quit's question: the Yes / No plates (asked on the art too: Esc / Back)
+        if (!app.fingerMoved) quitAskClick(app, px, py);
+        return;
+    }
     if (app.titleStage == 0) { titleTap(app); return; } // (a tap anywhere: _pad_chk_trg_up_box0(0, 0, 480, 320))
     if (!titlePlatesLive(app) || app.fingerMoved) return; // (the plates: _pad_chk_updw_box - no lift in a frame the finger moved in)
     float mx, my;
-    if (app.quitAsk) { // Quit's question: the Yes / No plates (0x88 x 0x28)
-        menuPointAt(app, lx, ly, app.renderer.uiX(), mx, my);
-        if (mx >= 336 && mx < 472 && my >= 104 && my < 144) titleQuitAnswer(app, true);
-        else if (mx >= 336 && mx < 472 && my >= 160 && my < 200) titleQuitAnswer(app, false);
-        return;
-    }
     menuPointAt(app, lx, ly, wideRight(app), mx, my); // (widescreen: the plates on the right)
     for (int i = 0; i < kTitlePlates; ++i)
         if (mx >= 328 && mx < 464 && my >= titlePlateY(i) && my < titlePlateY(i) + 40) titleChoose(app, i);

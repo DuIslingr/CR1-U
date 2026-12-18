@@ -3451,6 +3451,7 @@ void drawFrame(App& app, bool present) {
             stepManual(app);
         if (app.manualOpen) drawManual(app);
     }
+    drawQuitAsk(app); // (Esc / Back's question over the field and its screens: the title draws its own)
     stepTrophies(app, realDt); // (the system's notification: over everything, at its own pace)
     drawTrophyNotice(app);
     drawStickPointer(app); // (the port's: a controller's touch in a puzzle room)

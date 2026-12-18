@@ -3901,12 +3901,12 @@ int touchSemanticsSelfTest(App& app) {
     const int keepChar = app.playerChar;
     int bad = 0, check = 0;
     auto expect = [&](bool ok) { ++check; if (!ok) bad |= 1 << std::min(check, 30); };
-    auto pointer = [&](SDL_EventType type, float mx, float my) { // menu units of the right-hand group (tex2d)
+    auto pointerAt = [&](SDL_EventType type, float origin, float mx, float my) { // menu units of the group drawn from `origin`
         float x0, y0, x1, y1;
         app.renderer.toLogical(0, 0, x0, y0);
         app.renderer.toLogical(1000, 1000, x1, y1);
         const bool phone = app.renderer.phoneLayout();
-        const float lx = wideRight(app) + 2 * (mx + (phone ? 16 : 0)), ly = 2 * (my + (phone ? 32 : 0));
+        const float lx = origin + 2 * (mx + (phone ? 16 : 0)), ly = 2 * (my + (phone ? 32 : 0));
         int ww, wh;
         SDL_GetWindowSize(app.window, &ww, &wh);
         SDL_Event e{};
@@ -3917,6 +3917,7 @@ int touchSemanticsSelfTest(App& app) {
         else e.button.x = x, e.button.y = y, e.button.button = SDL_BUTTON_LEFT;
         SDL_AppEvent(&app, &e);
     };
+    auto pointer = [&](SDL_EventType type, float mx, float my) { pointerAt(type, wideRight(app), mx, my); }; // (the right-hand group)
     auto tap = [&](float x, float y) { pointer(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y), pointer(SDL_EVENT_MOUSE_BUTTON_UP, x, y); };
     auto frameEnd = [&]() { app.fingerMoved = false; }; // (FUN_0001d044 at _gameapp_prc's end)
     app.runner.stop();
@@ -3938,16 +3939,29 @@ int touchSemanticsSelfTest(App& app) {
     const bool lit = campPressIn(app, wideRight(app), kPlateX, kPlateY, 136, 40);   // (still a frame: lit)
     pointer(SDL_EVENT_MOUSE_BUTTON_UP, kPlateX + 60, kPlateY + 20);
     expect(dark), expect(lit), expect(c.page == App::Camp::Items);
-    // ... a lift in a frame the finger moved in runs nothing
+    // ... a lift in a frame the finger moved in runs nothing - a slide past the slop, and back near where it went down
     app.campOpen = false;
     openCamp(app);
     c.anim = 100;
     pointer(SDL_EVENT_MOUSE_BUTTON_DOWN, kPlateX + 60, kPlateY + 20);
-    pointer(SDL_EVENT_MOUSE_MOTION, kPlateX + 62, kPlateY + 20);
-    pointer(SDL_EVENT_MOUSE_BUTTON_UP, kPlateX + 62, kPlateY + 20);
+    pointer(SDL_EVENT_MOUSE_MOTION, kPlateX + 72, kPlateY + 20);
+    pointer(SDL_EVENT_MOUSE_MOTION, kPlateX + 61, kPlateY + 20);
+    pointer(SDL_EVENT_MOUSE_BUTTON_UP, kPlateX + 61, kPlateY + 20);
     expect(c.page == App::Camp::Main);
     tap(kPlateX + 60, kPlateY + 20); // (and a still one does)
     expect(c.page == App::Camp::Items);
+    // ... and a finger's tremble within the slop isn't a move (#18: a phone's touch screen reports one at 120 - 240 Hz, and the
+    // taps' lifts ran nothing): down, a few sub-point moves and up, all in one game frame - the Items plate taps
+    app.campOpen = false;
+    openCamp(app);
+    c.anim = 100;
+    pointer(SDL_EVENT_MOUSE_BUTTON_DOWN, kPlateX + 60, kPlateY + 20);
+    pointer(SDL_EVENT_MOUSE_MOTION, kPlateX + 60.4f, kPlateY + 20.3f);
+    pointer(SDL_EVENT_MOUSE_MOTION, kPlateX + 61.5f, kPlateY + 19.2f);
+    pointer(SDL_EVENT_MOUSE_MOTION, kPlateX + 62.5f, kPlateY + 21.5f);
+    const bool trembleLit = campPressIn(app, wideRight(app), kPlateX, kPlateY, 136, 40); // (lit while held, too)
+    pointer(SDL_EVENT_MOUSE_BUTTON_UP, kPlateX + 62.5f, kPlateY + 21.5f);
+    expect(!app.fingerMoved && !app.touchSlid), expect(trembleLit), expect(c.page == App::Camp::Items);
     // A Camp notice's page turns on the press, the lift doing nothing more
     app.campOpen = false;
     openCamp(app);
@@ -3964,6 +3978,33 @@ int touchSemanticsSelfTest(App& app) {
     c.notice = 0;
     app.campOpen = false;
     app.campPointer = App::CampPointer();
+    { // Esc / Back on the field ask first (#17: they quit at once), No under the cursor; Esc again, Enter there or a touch on No
+        // keeps the game; the pad's × asks nothing
+        const bool keepViewer = app.viewer;
+        app.viewer = false;
+        auto key = [&](SDL_Keycode k, bool pad) {
+            SDL_Event e{};
+            e.type = SDL_EVENT_KEY_DOWN;
+            e.key.key = k, e.key.down = true;
+            const bool keep = app.padKeyNow;
+            app.padKeyNow = pad;
+            const SDL_AppResult res = SDL_AppEvent(&app, &e);
+            app.padKeyNow = keep;
+            return res == SDL_APP_CONTINUE;
+        };
+        expect(key(SDLK_ESCAPE, false) && app.quitAsk == 1 && app.quitConfirm == 1 && quitAskOver(app));
+        expect(key(SDLK_ESCAPE, false) && app.quitAsk == 0);
+        expect(key(SDLK_AC_BACK, false) && app.quitAsk == 1);
+        expect(key(SDLK_DOWN, false) && app.quitConfirm == 0 && key(SDLK_UP, false) && app.quitConfirm == 1);
+        expect(key(SDLK_RETURN, false) && app.quitAsk == 0); // (No)
+        expect(key(SDLK_ESCAPE, true) && app.quitAsk == 0);  // (the pad's ×)
+        expect(key(SDLK_ESCAPE, false) && app.quitAsk == 1);
+        pointerAt(SDL_EVENT_MOUSE_BUTTON_DOWN, app.renderer.uiX(), 336 + 60, 160 + 20); // (No's plate: answered on the lift)
+        expect(app.quitAsk == 1 && app.press.down && app.press.screen == kPressQuit);
+        pointerAt(SDL_EVENT_MOUSE_BUTTON_UP, app.renderer.uiX(), 336 + 60, 160 + 20);
+        expect(app.quitAsk == 0 && !app.press.down);
+        app.viewer = keepViewer;
+    }
     // The battle's victory hold and its talk's script tap: on the lift
     App::Battle& b = app.battle;
     const bool keepActive = b.active;
@@ -4007,7 +4048,8 @@ int touchSemanticsSelfTest(App& app) {
     app.game = keepGame;
     app.playerChar = keepChar;
     std::printf("touch semantics: the Camp acts on the lift's box after a slide, nothing in a moving frame, notices on the press, "
-                "the victory / script taps on the lift, the last battle's MuScrList, the skip circle: %d problems%s\n", bad ? 1 : 0,
+                "the victory / script taps on the lift, the last battle's MuScrList, the skip circle, Esc's quit question, a finger's "
+                "tremble within the slop: %d problems%s\n", bad ? 1 : 0,
                 bad ? (" (checks " + std::to_string(bad) + ")").c_str() : "");
     return bad ? 1 : 0;
 }
@@ -5325,8 +5367,13 @@ int runSelfTest(App& app) {
             titleChoose(app, 3);
             const bool asked = app.quitAsk == 1 && app.quitConfirm == 1;
             titleKey(app, SDLK_ESCAPE);
-            const bool ok = asked && app.quitAsk == 0 && app.titleOpen;
-            std::printf("title quit: asked %s, Esc kept the title %s\n", asked ? "yes" : "NO", ok ? "yes" : "NO");
+            const bool answered = app.quitAsk == 0;
+            titleKey(app, SDLK_ESCAPE); // (Esc on the title asks too: #17)
+            const bool escAsked = app.quitAsk == 1 && app.quitConfirm == 1;
+            titleKey(app, SDLK_ESCAPE);
+            const bool ok = asked && answered && escAsked && app.quitAsk == 0 && app.titleOpen;
+            std::printf("title quit: asked %s, Esc asked %s, Esc kept the title %s\n", asked ? "yes" : "NO", escAsked ? "yes" : "NO",
+                        ok ? "yes" : "NO");
             problems += !ok;
         }
 #else
@@ -6062,6 +6109,55 @@ int runSelfTest(App& app) {
         }
         problems += app.area != 7 || app.mapNumber != 103;
         app.runner.start(app.events, 251, app.game, app.area, app.mapNumber);
+        if (app.runner.running()) { // Quit's question over a running scene: X, the pad's □ and a touch slid onto the skip
+            // corner don't skip it behind the question (CodeRabbit, PR #20); with the question gone, X skips again
+            const bool keepCancelled = app.pointerCancelled;
+            SDL_Event e{};
+            e.type = SDL_EVENT_KEY_DOWN, e.key.key = SDLK_X, e.key.down = true;
+            openQuitAsk(app);
+            SDL_AppEvent(&app, &e);
+            const bool keyHeld = app.skipScene;
+            padButton(app, SDL_GAMEPAD_BUTTON_WEST);
+            const bool padHeld = app.skipScene;
+            float lx = app.renderer.layoutRight() - 40, ly = app.renderer.layoutTop() + 32, ax, ay, bx, by; // (skipCorner's)
+            app.renderer.toLogical(0, 0, ax, ay), app.renderer.toLogical(1000, 1000, bx, by);
+            int ww = 0, wh = 0;
+            SDL_GetWindowSize(app.window, &ww, &wh);
+            SDL_Event m{};
+            m.type = SDL_EVENT_MOUSE_MOTION, m.motion.state = SDL_BUTTON_LMASK, m.motion.which = SDL_TOUCH_MOUSEID;
+            m.motion.x = (lx - ax) * 1000 / (bx - ax) * float(ww) / float(app.renderer.frameWidth());
+            m.motion.y = (ly - ay) * 1000 / (by - ay) * float(wh) / float(app.renderer.frameHeight());
+            SDL_AppEvent(&app, &m);
+            const bool slidOn = app.skipScene;
+            quitAnswer(app, false, true);
+            SDL_AppEvent(&app, &e);
+            const bool skipsAfter = app.skipScene;
+            e.type = SDL_EVENT_KEY_UP, e.key.down = false;
+            SDL_AppEvent(&app, &e);
+            clearSkip(app);
+            app.pointerCancelled = keepCancelled;
+            const bool ok = !keyHeld && !padHeld && !slidOn && skipsAfter && !app.skipScene;
+            problems += !ok;
+            std::printf("Quit's question over a scene: X %s, the pad's square %s, a touch slid onto the corner %s, X after it %s\n",
+                        keyHeld ? "SKIPS" : "held off", padHeld ? "SKIPS" : "held off", slidOn ? "SKIPS" : "held off",
+                        skipsAfter ? "skips" : "DOESN'T SKIP");
+            // X held as V opens Options over the scene, and X's repeats under it: no skip (CRO-U's finding)
+            e.type = SDL_EVENT_KEY_DOWN, e.key.down = true, e.key.repeat = false;
+            SDL_AppEvent(&app, &e);
+            const bool heldBefore = app.skipScene;
+            app.optionsOpen = true, dropHeldInput(app);
+            e.key.repeat = true;
+            for (int i = 0; i < 3; ++i) SDL_AppEvent(&app, &e);
+            const bool underOptions = app.skipScene;
+            app.optionsOpen = false;
+            e.type = SDL_EVENT_KEY_UP, e.key.down = false, e.key.repeat = false;
+            SDL_AppEvent(&app, &e);
+            clearSkip(app);
+            app.pointerCancelled = keepCancelled;
+            problems += !heldBefore || underOptions;
+            std::printf("X held into Options over a scene: before %s, its repeats under Options %s\n",
+                        heldBefore ? "skips" : "DOESN'T SKIP", underOptions ? "SKIP" : "held off");
+        }
         bool stoodDuringShopScript = false;
         if (app.havePlayer && app.player.actions.size() > 2) {
             app.player.action = 2; // simulate entering the interaction during the run clip
@@ -7036,7 +7132,7 @@ int runSelfTest(App& app) {
                 tapped = pz.tpState == 1 && app.padLock == 12;
                 settle(3000);
             }
-            bool realTap = false, realHold = false;
+            bool realTap = false, realHold = false, quitHeldTap = false;
             { // the same through SDL's mouse events, as a finger's (CR1-U on Android: a tap on a block never took - the pad
               // under the finger refused it on any touch, not only while drawn): a quick tap teleports, a long hold doesn't
                 auto send = [&](SDL_EventType type, float tx, float ty) { // (tex2d -> the window's points: toPicture's inverse)
@@ -7068,6 +7164,38 @@ int runSelfTest(App& app) {
                     send(SDL_EVENT_MOUSE_BUTTON_UP, tx, ty + 10);
                     steps(2);
                     (hold == 2 ? realTap : realHold) = hold == 2 ? pz.tpState == 1 : pz.tpState == 0;
+                    settle(3000);
+                }
+                // Esc / Back between the touch's press and its lift (CodeRabbit, PR #20): Quit's question opens over the
+                // room and the touch is let go of - its lift no tap behind the question (no teleport, no ESP spent), No
+                // leaves the room as it was
+                room(0);
+                settle(3000);
+                setActor(app, 0, puzzle::centre(app, 0, 2), nullptr, false);
+                pz.esp = 3;
+                steps(2);
+                if (const int t = puzzle::objectAt(app, 1, 2, 1); t >= 0) {
+                    const bool keepViewer = app.viewer;
+                    app.viewer = false;
+                    auto key = [&](SDL_Keycode k) {
+                        SDL_Event e{};
+                        e.type = SDL_EVENT_KEY_DOWN, e.key.key = k, e.key.down = true;
+                        SDL_AppEvent(&app, &e);
+                    };
+                    float tx = 0, ty = 0;
+                    pointOf(t, app.npcs[size_t(pz.objs[size_t(t)].npc)].box[1], tx, ty);
+                    send(SDL_EVENT_MOUSE_BUTTON_DOWN, tx, ty + 10);
+                    const bool armed = pz.tap.state == 1;
+                    key(SDLK_AC_BACK);
+                    const bool asked = app.quitAsk == 1 && quitAskOver(app) && pz.tap.state == 0;
+                    steps(1);
+                    send(SDL_EVENT_MOUSE_BUTTON_UP, tx, ty + 10);
+                    steps(3);
+                    const bool none = pz.tpState == 0 && pz.esp == 3 && app.quitAsk == 1;
+                    key(SDLK_ESCAPE); // (No)
+                    steps(3);
+                    quitHeldTap = armed && asked && none && app.quitAsk == 0 && pz.tpState == 0 && pz.esp == 3;
+                    app.viewer = keepViewer;
                     settle(3000);
                 }
             }
@@ -7131,9 +7259,10 @@ int runSelfTest(App& app) {
                 clearedOk -= have && !shown; // (the way on: a crystal the map shows)
                 if (have && !shown) std::printf("puzzle touches: cleared stage %d - %d crystal NPCs, none shown by the map\n", st, have);
             }
-            tp += !realTap + !realHold;
-            std::printf("puzzle touches: a block tapped through SDL's mouse events (a finger's) - a quick tap teleports %s, a 9-frame hold doesn't %s\n",
-                        realTap ? "yes" : "NO", realHold ? "yes" : "NO");
+            tp += !realTap + !realHold + !quitHeldTap;
+            std::printf("puzzle touches: a block tapped through SDL's mouse events (a finger's) - a quick tap teleports %s, a 9-frame hold doesn't %s, "
+                        "Back before the lift asks and the lift does nothing behind it %s\n",
+                        realTap ? "yes" : "NO", realHold ? "yes" : "NO", quitHeldTap ? "yes" : "NO");
             tp += !longNo || !movingWaits || !tapped || !gemWindow || !lockRefuses || !scrolled || !paused || !back || !retry || clearedOk != cr::kPuzzleStages;
             std::printf("puzzle touches: CheckTap - held 7 frames %s, the leader moving %s, a tap %s; gem window %s; pad lock %s; "
                         "ScrollCamera %s, the ability %s, %s; Retry %s; cleared rooms bare %d/%d (a crystal shown in %d); %d problems\n",
@@ -7994,13 +8123,23 @@ int runSelfTest(App& app) {
                 te.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN, te.gbutton.which = SDL_GetGamepadID(pad), te.gbutton.button = SDL_GAMEPAD_BUTTON_SOUTH;
                 const bool stays = SDL_AppEvent(&app, &te) != SDL_APP_SUCCESS;
                 const bool started = app.titleStage != 0 || !app.titleOpen;
+                // Quit's question over the title's art (Esc / Back), the cursor on Yes: the pad's cancel is No - not the
+                // art's start, whose Enter took Yes and quit (CodeRabbit, PR #20)
+                app.titleStage = 0, app.quitAsk = 1, app.quitConfirm = 0;
+                const bool askFront = !titleTapFront(app);
+                SDL_FlushEvent(SDL_EVENT_QUIT);
+                te.gbutton.button = app.padConfirmEast ? SDL_GAMEPAD_BUTTON_SOUTH : SDL_GAMEPAD_BUTTON_EAST;
+                SDL_AppEvent(&app, &te);
+                const bool askNo = askFront && app.quitAsk == 0 && app.titleStage == 0 && !SDL_HasEvent(SDL_EVENT_QUIT);
+                SDL_FlushEvent(SDL_EVENT_QUIT); // (a Yes taken: the self-test goes on)
+                app.quitAsk = 0, app.quitConfirm = 1;
                 app.titleOpen = keepTitle, app.titleStage = keepStage;
                 app.viewer = keepViewer;
-                const bool ok = mapKept && runs && walks && front && stays && started;
+                const bool ok = mapKept && runs && walks && front && stays && started && askNo;
                 problems += !ok;
                 std::printf("controller, the Vita's pad: L / R keep the map %s, the D-pad runs %s, the stick part way walks %s, "
-                            "× on the title starts %s and stays %s\n", mapKept ? "yes" : "NO", runs ? "yes" : "NO", walks ? "yes" : "NO",
-                            started ? "yes" : "NO", stays ? "yes" : "NO");
+                            "× on the title starts %s and stays %s, cancel on its Quit question is No %s\n", mapKept ? "yes" : "NO",
+                            runs ? "yes" : "NO", walks ? "yes" : "NO", started ? "yes" : "NO", stays ? "yes" : "NO", askNo ? "yes" : "NO");
             }
             { // A puzzle room's touch from the controller: R3 on a psychokinesis block lifts it, the right
               // stick slides the finger, R3 let go sends it; outside a puzzle room the pointer stays away
@@ -10462,6 +10601,7 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
         if (cr::floorHeight(app.collisionData, app.captureAt[0], 1000.0f, app.captureAt[1], 0.0f, y))
             app.walker.pos = {app.captureAt[0], y, app.captureAt[1]};
     }
+    if (SDL_getenv("CR_CAPTURE_QUIT") && !app.titleOpen) app.quitAsk = 1, app.quitConfirm = 1; // (Esc / Back's question over it)
     if (const char* pr = SDL_getenv("CR_CAPTURE_PRESS")) { // (tests: a touch held there - fractions of the frame - as drawn)
         float fx = 0, fy = 0;
         if (std::sscanf(pr, "%f,%f", &fx, &fy) == 2) {

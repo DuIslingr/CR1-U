@@ -10,12 +10,28 @@
 namespace crapp {
 
 void holdSkip(App& app, unsigned source, bool held) {
+    if (held && (app.optionsOpen || app.manualOpen || app.quitAsk)) return; // (no skip begun, nor a key's repeat, under them)
     app.skipHeld = held ? app.skipHeld | source : app.skipHeld & ~source;
     app.skipScene = app.skipHeld != 0;
 }
 void clearSkip(App& app) {
     app.skipHeld = 0;
     app.skipScene = false;
+}
+void dropHeldInput(App& app) {
+    app.dragging = app.optionsBarDrag = false;
+    app.campPointer = App::CampPointer();
+    app.manualPointer = App::ManualPointer();
+    app.optionsGauge = App::OptGauge();
+    app.press = App::Press();
+    app.touchPad = App::TouchPad();
+    app.tapPending = app.tapArmed = false;
+    clearSkip(app);
+    app.pointerCancelled = true;
+    app.puzzle.tapX = app.puzzle.tapY = -1;
+    app.puzzle.tap = App::Puzzle::Tap(); // (CheckTap: the touch gone - no tap, no ESP spent, as it lifts)
+    // (a lifted block stays lifted - the next touch takes it up again, sending it nowhere: main.cpp's mouse-down)
+    if (app.puzzle.pkState == 1 && app.puzzle.pkFromX > -1e8f) app.puzzle.pkPointerCancelled = true, app.puzzle.pkHeld = false;
 }
 // The skip button, top right, in logical units
 bool skipCorner(const App& app, float lx, float ly) { // _PrcMsg's _pad_chk_circle(0x1cc, 0x10, 0x14): tex2d (460, 16), radius 20
