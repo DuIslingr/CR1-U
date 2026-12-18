@@ -236,10 +236,20 @@ bool loadOriginalImage(App& app, const std::string& mct, cr::Image& img, bool* f
         std::vector<uint8_t> g;
         if (app.vita.read(mct.substr(0, mct.size() - 4) + ".gxt", g) && cr::decodeGxt(g, img)) { ++app.vitaTextures; return true; }
     }
+    // Art the Android release has as the iPhone's - laid out for a 960 x 640 screen on a sheet of the iPad's
+    // size (its title, logos, Scenarios strips: content 0..960 x 0..640 where the iPad's fills 1024 x 768) -
+    // keeps the iPad's version over iPad data: else the title came out cut short at the right, its lower
+    // lines below the screen (CR1-U #10). Over the iPhone's data (2.2.0) it is that data's own layout
+    static const char* const kAndroidPhoneArt[] = {"MAPtitle_hd.mct", "chaos_hd.mct",  "chara1_hd.mct", "chara2_hd.mct",
+                                                   "daimei01_hd.mct", "daimei02_hd.mct", "title1_hd.mct", "title2_hd.mct",
+                                                   "sqex_hd.mct",     "mve_hd.mct",      "mclogo_hd.mct", "flow_hd.mct",
+                                                   "d0201_sun.mct"};
+    const bool phoneArt = !app.phoneData &&
+                          std::any_of(std::begin(kAndroidPhoneArt), std::end(kAndroidPhoneArt), [&](const char* n) { return mct == n; });
     std::vector<uint8_t> data;
     // the Android copy of the same name: when the data has none, or one of the same size (the same
     // layout), as its palettes beat the iPad's PVRTC
-    if (!app.vitaOnly && !app.androidOnly && app.android.isOpen() && app.android.read(mct, data)) {
+    if (!app.vitaOnly && !app.androidOnly && !phoneArt && app.android.isOpen() && app.android.read(mct, data)) {
         std::vector<uint8_t> mine;
         const bool own = cr::readFile(app.dataDir + mct, mine);
         cr::Image a;
