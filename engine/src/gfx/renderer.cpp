@@ -283,7 +283,12 @@ void Renderer::resetHistory() {
 
 void Renderer::endFrame(bool present) {
     endScene();
-    if (phone_ || cutoutBars_) { // (Black Bars too: a painted room reaches past the boxed screen) the iPad layout's margins land outside the 3:2 screen: keep the bars black
+    // The bars beside (or above and below) the logical screen kept black, in every layout: the iPad layout's margins
+    // land outside the iPhone layout's 3:2 screen, Camera Cutout's Black Bars box the picture, and a painted room
+    // (drawn 2x, following the player) reaches past the screen - in the iPad layout with Widescreen off in a window
+    // wider than 4:3 it filled the bar on one side and not the other, the game looking pushed to the side. Bars of
+    // no size are skipped (a screen that fills the window: Widescreen on, up to 21:9)
+    {
         const float l = -offX_ / scaleX_, r = (drawableW_ - offX_) / scaleX_;
         const float t = -offY_ / scaleY_, b = (drawableH_ - offY_) / scaleY_;
         auto bar = [&](float x0, float y0, float x1, float y1) {
