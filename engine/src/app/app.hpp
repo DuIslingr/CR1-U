@@ -1602,6 +1602,11 @@ constexpr int kFlag = 4095;
 // assets_io.cpp
 void holdSkip(App& app, unsigned source, bool held);
 void clearSkip(App& app);
+// A held touch / click (and the skip) let go of without acting: what it holds in a menu, the field's pad, a puzzle's
+// CheckTap or lifted block, a scene's script tap - its lift then runs nothing (App::pointerCancelled). For a screen or
+// question that opens over them while a finger is still down (Esc / Back's question, Options, the Camp), and for the
+// system's cancel (consumeInputCancel)
+void dropHeldInput(App& app);
 bool skipCorner(const App& app, float lx, float ly);
 bool spinsTexture(const cr::Model& m, size_t mesh);
 void spinUvs(std::vector<float>& uv, float turns);

@@ -5545,10 +5545,11 @@ void quitAnswer(App& app, bool yes, bool cancelled) {
 }
 
 // Esc / Back (Android's) asks before the game closes (#17: they quit at once - the original has neither key), the title's
-// Quit plate too: No under the cursor. A touch held as it opens isn't answered as it lifts
+// Quit plate too: No under the cursor. A touch held as it opens does nothing as it lifts - not a plate's answer, nor the
+// field's behind it (a puzzle block's tap: its ESP spent, blocks changed over behind the question - CodeRabbit, PR #20)
 void openQuitAsk(App& app) {
     app.quitAsk = 1, app.quitConfirm = 1;
-    app.press = App::Press();
+    dropHeldInput(app);
     menuSound(app, se::kChoose);
 }
 
