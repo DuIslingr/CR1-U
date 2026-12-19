@@ -1,64 +1,74 @@
-# CR1-U v0.7.5
+# CR1-U v0.8.0
 
-RecompLauncher support, a portable folder by default, smoother Camp and battle movement, a Quit
-Game choice, and setup and desktop fixes. Everything in the v0.7.0 to v0.7.4 notes still applies.
+Fixes for players' reports from Android and desktop, safer setups in a game folder shared with the other
+ports, a crash-safe Vita save import, and about 250 fixes from a review of the whole source. Everything in
+the v0.7.0 to v0.7.5 notes still applies.
 
 ## What's new
 
-- **RecompLauncher:** CR1-U is in RecompLauncher's catalog, with its Easy Setup (pick your copy
-  once and the launcher sets it up), the game's settings on its page, and your saves backed up.
-  Under the launcher everything (the copy, saves, settings, the log) stays in its data folder.
-  Every desktop download carries `recomplauncher.json` for it.
-- **Portable by default:** your saves, `settings.ini`, the log and the pipeline cache go in a
-  `user/` folder beside the program. Where that folder can't be written (a system install), and
-  for the AppImage, a macOS app and phones, they go in your per-user folder as before. The first
-  portable start copies the saves and settings of an earlier install (the originals stay where
-  they were). `--portable`, `--per-user` and `--user-dir <folder>` choose for yourself.
-- **Command line:** `--help` lists the options; `--set <key>=<value>` changes a `settings.ini`
-  setting for one run without saving it; `--width` / `--height` beside `--resolution`;
-  `--game <copy>` and `--prepare` set up a copy without a window. `--prepare` exits 0 when set up,
-  1 when it failed, 2 for bad arguments or a file that isn't a copy of the game, 3 when cancelled.
-- **Smoother movement:** between the game's 20 steps a second, the Camp's windows, its list
-  scrolling, the battle menus and the left-hand HUD now move smoothly at higher frame rates, and a
-  battle move's loop blends back to its start, so wings and weapons no longer snap each loop.
-- **Text Outline** (*Options > Graphics*): *Fixed* (the default) draws one smooth outline round the
-  text; *Original* keeps the game's eight offset copies. The Options row bars lost the hairline
-  seam through their fades.
-- **Quit Game** (desktop): a last row on the Options' first page and a fourth plate on the title
-  screen, both asking first.
-- **SDL 3.5.0** on every platform, so every controller is handled the same way everywhere (it was
-  Windows only, for the Flydigi Vader 4 Pro).
+- **Saves on Android:** on a fresh install, saving and settings failed with "The save couldn't be
+  written". Fixed ([#12](https://github.com/DuIslingr/CR1-U/issues/12)).
+- **Taps on phones** land the first time: a resting finger's tremble was taken for a slide
+  ([#18](https://github.com/DuIslingr/CR1-U/issues/18)).
+- **Esc and Android's Back** ask "Quit the game?" instead of closing at once
+  ([#17](https://github.com/DuIslingr/CR1-U/issues/17)).
+- **Android icon:** the port's own, instead of Android's robot
+  ([#19](https://github.com/DuIslingr/CR1-U/issues/19)).
+- **Vita / Android Assets** (*Options > Game*): the rows name the copy in use, and Left / Right turns it on
+  or off (Enter on Android). With an Android copy added, the iPad title is no longer cut off by the Android
+  art, and a decrypted trilogy `app/` + `addcont/` in `vita/` is found
+  ([#10](https://github.com/DuIslingr/CR1-U/issues/10)).
+- **Vita save import:** one closed, crashed or killed partway is finished at the next start; one that can't
+  be finished leaves your earlier save in use and tells you.
+- **Shared game folders:** setting up CR1-U no longer deletes or touches the other ports' copies (CRO-U,
+  CR2-U, CR3-U) in a folder you share with them, including the Vita Prequel Trilogy's `PCSG00457/`.
+- **Black side bars** in every layout: in the iPad layout with Widescreen off, a painted room spilled into
+  one side; dims now cover the bars too.
+- **Sturdier:** broken archives, damaged or modded game files, full disks and failing GPUs are refused or
+  recovered from instead of crashing, hanging or losing a copy.
 
-## Fixed
+## Bugs the original game has too
 
-- **Setup:** a tiny, cut or broken archive (zip, APK or `.ipa`) no longer crashes the setup, and a
-  wrong pick no longer loses a copy already set up.
-- **Android:** the app now carries its real version (it said 1.0 whatever the release;
-  [#9](https://github.com/DuIslingr/CR1-U/issues/9)).
-- **Camp:** going Back from Equip's or Status's member choice leaves the face boards where they
-  are, instead of sliding them out and in again, as in the original.
-- **Window title:** plain "Chaos Rings" in play; the map and camera status were showing in the
-  title bar (seen in a Steam Deck's Desktop Mode).
-- **Desktop:** the window no longer flashes at its default size before your saved video settings;
-  F11 and Alt+Enter switch fullscreen for this session only, leaving the Options' choice saved.
-- **Options look:** with keys or a pad, the rows and gauges are drawn as on the Vita (the cursor
-  row white, the others grey); a fan translation is listed by its own name ("Русский").
-- **Texture Filtering: Sharp** now applies only to the world, not to the menus' art.
-- A `settings.ini` setting on the file's first line is read again.
+Checked against the original's code (iOS 2.2.0), and fixed here anyway:
+
+- Standing against a wall, you couldn't slide along it.
+- A scene stopping one field effect could stop another one too.
+- Save and Return to Title left for the title even when the save failed.
+- A save or resume point that couldn't be deleted was ignored, and an old resume point came back.
+
+**Every fix,** grouped by area: [docs/FIXES_0.8.0.md](https://github.com/DuIslingr/CR1-U/blob/platforms/docs/FIXES_0.8.0.md).
 
 ### Thanks
 
-- [Xarishark](https://github.com/Xarishark) for the RecompLauncher support
-  ([#8](https://github.com/DuIslingr/CR1-U/pull/8)).
-- [metastigma](https://github.com/metastigma) for the gradient and Text Outline work, the smoother
-  Camp and battle movement, and the face-board fix (all from their
-  [CRO-U fork](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4)).
+[Kryosiris](https://github.com/Kryosiris), [raththemercenary](https://github.com/raththemercenary),
+[DRPC87](https://github.com/DRPC87) and [Sigfried999](https://github.com/Sigfried999) for the reports
+(#10, #12, #17, #18, #19).
 
-### Not reproduced yet
+### Known gap
 
-Garrick's spear in the first cutscene was reported as drawn wrong on an Android phone, but it looks
-right on every setup tried here. If you see it, please open an issue with a screenshot, your phone's
-model and `chaosrings.log`.
+A black screen on Android with all three copies (iOS, Android and Vita) couldn't be reproduced. v0.7.4
+could stop drawing after a GPU or screen error, and both of those cases are fixed here. Android now writes
+`chaosrings.log` to `Android/data/local.preservation.chaosrings/files/`. If you still get a black screen,
+please attach that log to [#10](https://github.com/DuIslingr/CR1-U/issues/10).
+
+## Before you go back to an older version
+
+- **A Vita setup cut short:** start this version once before going back to v0.7.5 or older. It puts the
+  shared `vita/PCSG00457/` right; an older version could delete the other ports' copies kept there.
+- **`vita/PCSG00457.old`** is now the setups' own name for the copy they set aside. Don't keep a folder of
+  your own by that name: a start may put it back or remove it.
+- **Archives already unpacked:** move the archives and bundles this version has unpacked out of
+  `translation/`, `android/`, `vita/` and `ios/` before going back to an older build. An older build doesn't
+  read this version's record of them and would unpack them again.
+- **Reserved names:** folders under `ios/`, `vita/` and `translation/` whose names end in `.part`, `.old`
+  or `.cr1` belong to the setups. Don't use those endings for your own folders.
+- **Vita save import:** it recovers from the game being closed, crashing or being killed, not from a power
+  loss.
+- **Where phones keep your settings and saves:** on Android, the app's private storage,
+  `/data/user/0/local.preservation.chaosrings/files/` (not reachable by a file manager or USB; uninstalling
+  removes it). `Android/data/local.preservation.chaosrings/files/` is the game folder, not the save folder.
+  On iOS, the app's private `Library/Application Support/preservation/ChaosRingsHD/` (not in the Files
+  app). The README's "Where things are stored" has the rest.
 
 ## Downloads
 
