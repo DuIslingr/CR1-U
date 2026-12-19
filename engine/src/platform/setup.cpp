@@ -2436,7 +2436,11 @@ bool installDroppedVita(const SetupGame& g, const std::string& folder, SetupResu
         ~Gone() { if (!dir.empty() && isDir(dir)) removeTree(dir); }
     } gone{unpacked};
     if (!encryptedVita(in.root) && (in.addon.empty() || !encryptedVita(in.addon))) { // (installed, or put there decrypted: read as it is)
-        if (unpacked.empty()) return false;
+        // (read where it is only where the game's files are in it: the Prequel Trilogy's decrypted app/ and addcont/
+        // copied in as they come keep the game's data in the add-on, which no start looks in - copied together into
+        // vita/PCSG00457/ as the setup's pick is, CR1-U #10)
+        const bool readable = g.vitaOk(in.root) || (in.trilogy && g.vitaOk(in.root + g.trilogyDir + "/"));
+        if (unpacked.empty() && readable) return false;
         // (an archive of the game decrypted already - Vita3K's ux0/app/<id>: copied in as the setup's pick is)
     }
     const bool video = SDL_InitSubSystem(SDL_INIT_VIDEO); // (the progress window, the messages)
