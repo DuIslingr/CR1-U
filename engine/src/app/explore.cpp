@@ -10154,8 +10154,21 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
         if (v == "escape") battleChooseTop(app, 2);
         if (v == "options") battleChooseTop(app, 3), app.optionsAnim = 100;
         if (v.rfind("break@", 0) == 0) { // break@n: the Break effect (btlbreak_effect_prc), its n-th frame
-            startBreakFx(app);
-            for (int f = 0, n = SDL_atoi(v.c_str() + 6); f < n; ++f) stepBreakFx(app);
+            // (CR_BREAK_FROM=<gauge>: the badge's points before it, the battle stepped - the badge's gauge and its label's pop
+            // follow - as the self-test's Break; CR_BREAK_TO=player: the pair takes it, not the enemies)
+            const int n = SDL_atoi(v.c_str() + 6);
+            if (const char* from = SDL_getenv("CR_BREAK_FROM")) {
+                for (int f = 0; f < 60 && b.phase != App::Battle::Command; ++f) stepBattle(app);
+                b.phase = App::Battle::Acting, b.turnOn = false;
+                b.rules.breakStarted = true, b.rules.breakGauge = b.rules.breakTarget = b.gaugeShown = SDL_atoi(from);
+                if (const char* to = SDL_getenv("CR_BREAK_TO"); to && SDL_strcmp(to, "player") == 0) b.rules.breakFlags |= 0x400 | 0x800;
+                startBreakFx(app);
+                for (int f = 0; f < n && b.breakFx.on; ++f) stepBattle(app);
+                std::printf("battle view %s: gauge %d shown %d, pop %.2f\n", v.c_str(), b.rules.breakGauge, b.gaugeShown, b.breakPop);
+            } else {
+                startBreakFx(app);
+                for (int f = 0; f < n; ++f) stepBreakFx(app);
+            }
         }
         if (v.rfind("effect", 0) == 0) { // effect<id>[@frame]: that effect on the first enemy, some frames in
             const int id = SDL_atoi(v.c_str() + 6);

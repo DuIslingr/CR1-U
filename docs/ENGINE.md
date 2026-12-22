@@ -663,7 +663,8 @@ c101/c102/c104/m207a, 2026-10-12).
       top|commands|targets|items|escape|hit<n>|results[@frames][:taps]` renders a screen of it
       (the results that many frames in, after that many taps); `intro@<n>` the opening n battle
       frames in (btl_main 200 at frame 4, the commands at 36), `top@<n>` n frames after the first
-      page starts sliding in (its offset printed), `break@<n>` the Break effect's n-th frame,
+      page starts sliding in (its offset printed), `break@<n>` the Break effect's n-th frame
+      (`CR_BREAK_FROM=<gauge>` the badge before it, `CR_BREAK_TO=player` the pair taking it),
       `attack@<n>` n frames into the pair's attack (with `--settle-fps 60 --settle-moving <frames>`
       and `CR_CAPTURE_EVERY=<dir>`: every frame drawn between the 20 Hz steps; `CR_BATTLE_SEED=<n>`
       the same cameras and rolls in two builds' captures);
