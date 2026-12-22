@@ -1,8 +1,10 @@
 #include "platform/atomic_file.hpp"
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <random>
 #ifndef _WIN32
 #include <csignal>
 #include <sys/resource.h>
@@ -10,7 +12,9 @@
 
 int main() {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / ("cr-storage-test-" + std::to_string(SDL_GetTicksNS()));
+    // (a name of this run's own: SDL_GetTicksNS() is a few ns at a first call, 0 on Windows - an earlier run's folder in the way)
+    const fs::path root = fs::temp_directory_path() / ("cr-storage-test-" + std::to_string(std::random_device{}()) + "-" +
+                                                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     if (!fs::create_directory(root)) return 1;
     const auto path = root / fs::u8path("save-\xc3\xa9.txt");
     auto read = [](const fs::path& p) { std::ifstream in(p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(in), {}); };

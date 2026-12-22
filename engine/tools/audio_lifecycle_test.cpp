@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <thread>
 #include <vector>
+#include <chrono>
+#include <random>
 
 int main() {
     if (!SDL_Init(SDL_INIT_EVENTS)) return 1;
@@ -21,7 +23,9 @@ int main() {
     const uint32_t offset=0x800, size=uint32_t(caf.size());
     std::memcpy(bank.data(),&offset,4); std::memcpy(bank.data()+4,&size,4);
     bank.insert(bank.end(),caf.begin(),caf.end());
-    const auto folder=std::filesystem::temp_directory_path()/ ("cr-audio-lifecycle-"+std::to_string(SDL_GetTicksNS()));
+    // (a name of this run's own: SDL_GetTicksNS() is a few ns at a first call, 0 on Windows)
+    const auto folder=std::filesystem::temp_directory_path()/ ("cr-audio-lifecycle-"+std::to_string(std::random_device{}())+"-"+
+                                                               std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directory(folder);
     const auto file=folder/"sndeff.bin";
     if (!SDL_SaveFile(file.string().c_str(), bank.data(), bank.size())) return 1;

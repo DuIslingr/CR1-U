@@ -28,6 +28,8 @@
 #include <io.h>
 #include <share.h>
 #include <sys/stat.h>
+#include <system_error>
+#include <windows.h>
 #else
 #include <fcntl.h>
 #include <sys/file.h>
@@ -117,6 +119,36 @@ void removeTree(const std::string& dir) {
     std::filesystem::remove_all(std::filesystem::u8path(d), ec);
 }
 
+// A rename (SDL_RenamePath's: MoveFileExW, MOVEFILE_REPLACE_EXISTING on Windows). On Windows a folder can't be renamed
+// while something else has a file in it open, nor a name taken that a removal left pending: an antivirus scanning the
+// files just copied into it, the search indexer, a backup - ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION or
+// ERROR_LOCK_VIOLATION for a moment. Those are tried again for about 1.3 s (10 ms, doubling) before the rename counts
+// as failed - not where an existing folder is in the way, which waiting doesn't change. (CR1-U's windows-dlss CI: every
+// Vita setup of one vita-shared run refused, its freshly copied PCSG00457.part not renamed to PCSG00457.) A failure is
+// logged with the system's reason
+bool renamePath(const std::string& from, const std::string& to) {
+#ifdef _WIN32
+    const std::wstring wf = fsPath(from).wstring(), wt = fsPath(to).wstring();
+    DWORD err = 0;
+    for (DWORD wait = 10;; wait *= 2) {
+        if (MoveFileExW(wf.c_str(), wt.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
+        err = GetLastError();
+        if (err != ERROR_ACCESS_DENIED && err != ERROR_SHARING_VIOLATION && err != ERROR_LOCK_VIOLATION) break;
+        std::error_code ec;
+        if (wait > 640 || std::filesystem::is_directory(std::filesystem::symlink_status(fsPath(to), ec))) break; // (a folder there: no use)
+        Sleep(wait);
+    }
+    const std::string why = std::system_category().message(int(err));
+    SDL_SetError("Couldn't rename path: %s", why.c_str());
+    SDL_Log("setup: %s can't be renamed %s: %s (error %lu)", from.c_str(), to.c_str(), why.c_str(), static_cast<unsigned long>(err));
+    return false;
+#else
+    if (SDL_RenamePath(from.c_str(), to.c_str())) return true;
+    SDL_Log("setup: %s can't be renamed %s: %s", from.c_str(), to.c_str(), SDL_GetError());
+    return false;
+#endif
+}
+
 // ---- the port's own names in the shared folders (setup.hpp, kOwnTag)
 
 // ".cr1.<role>": a hidden one's whole name (".cr1.unpack"), a staged or set-aside one's tail ("<name>.cr1.part")
@@ -148,12 +180,12 @@ bool publishDir(const std::string& part, const std::string& done) {
     std::string d = done;
     while (d.size() > 1 && (d.back() == '/' || d.back() == '\\')) d.pop_back();
     const std::string old = oldOf(d);
-    if (isDir(old) && !exists(d) && !SDL_RenamePath(old.c_str(), d.c_str())) return false; // (not put back: not risked)
+    if (isDir(old) && !exists(d) && !renamePath(old, d)) return false; // (not put back: not risked)
     const bool had = isDir(done);
     if (isDir(old)) removeTree(old);
-    if (had && !SDL_RenamePath(d.c_str(), old.c_str())) return false;
-    if (!SDL_RenamePath(part.c_str(), done.c_str())) {
-        if (had) SDL_RenamePath(old.c_str(), d.c_str());
+    if (had && !renamePath(d, old)) return false;
+    if (!renamePath(part, done)) {
+        if (had) renamePath(old, d);
         return false;
     }
     if (had) removeTree(old);
@@ -612,7 +644,7 @@ std::vector<std::string> localize(const SetupGame& g, const std::vector<std::str
         if (!name.empty() && std::find(out.begin(), out.end(), staging() + name) != out.end())
             name = std::to_string(index) + "-" + name; // (two picks of one kind - a base APK and a split's, both the package's name: both kept)
         const std::string to = staging() + name;
-        if (!ok || name.empty() || (exists(to) && !SDL_RemovePath(to.c_str())) || !SDL_RenamePath(part.c_str(), to.c_str())) {
+        if (!ok || name.empty() || (exists(to) && !SDL_RemovePath(to.c_str())) || !renamePath(part, to)) {
             SDL_RemovePath(part.c_str());
             tell(g, trf("A file picked can't be copied into {0}", {staging()}));
             continue;
@@ -873,7 +905,7 @@ bool mergeInto(const std::string& from, const std::string& to) {
             if (isDir(p) && isDir(t)) c.ok = mergeInto(withSlash(p), t);
             else {
                 if (exists(t)) SDL_RemovePath(t.c_str());
-                c.ok = SDL_RenamePath(p.c_str(), t.c_str());
+                c.ok = renamePath(p, t);
             }
             return c.ok ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
         },
@@ -1188,7 +1220,7 @@ bool putCarriedBack(const std::string& part, const std::string& done, const std:
     if (!realDir(to) && (present(done) || !SDL_CreateDirectory(done.c_str()))) to.clear();
     bool all = !to.empty();
     for (const std::string& e : left)
-        all = all && !present(to + e) && SDL_RenamePath((part + e).c_str(), (to + e).c_str());
+        all = all && !present(to + e) && renamePath(part + e, to + e);
     if (!all) SDL_Log("setup: the other games' parts carried into %s couldn't all go back to %s - kept there", part.c_str(), done.c_str());
     else SDL_RemovePath(carriedList(done).c_str());
     return all;
@@ -1233,7 +1265,7 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
     // (the trilogy's copy set aside by a run cut short - any port's -, none in its place: back first, as publishDir would
     // put it - before the carry below, so the other games' parts in it go along rather than with the set-aside copy)
     if (in.trilogy && !present(done))
-        if (const std::string aside = trilogyAside(done); !aside.empty() && !SDL_RenamePath(noSlash(aside).c_str(), noSlash(done).c_str())) return 0;
+        if (const std::string aside = trilogyAside(done); !aside.empty() && !renamePath(noSlash(aside), noSlash(done))) return 0;
     { // (room for it: the decrypted copy - the add-on's too - beside what it is decrypted from)
         const uint64_t need = treeBytes(in.root) + (in.addon.empty() ? 0 : treeBytes(in.addon));
         std::error_code ec;
@@ -1332,7 +1364,7 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
         for (const std::string& e : moving)
             if (carried) {
                 if (present(part + e)) removeTree(part + e); // (never the dump's: the copy set up there is that game's)
-                carried = SDL_RenamePath((done + e).c_str(), (part + e).c_str());
+                carried = renamePath(done + e, part + e);
             }
     }
     if (!carried || !publishDir(part, done)) { // (the one there before kept until this one is in place)
@@ -1444,13 +1476,13 @@ bool setAside(const std::string& to, std::vector<std::string>& kept, const std::
     if (ours) {
         const auto it = moved ? std::find_if(moved->begin(), moved->end(), [&](const std::pair<std::string, std::string>& x) { return x.first == to; })
                               : Moved::iterator();
-        if (moved && it != moved->end() && SDL_RenamePath(to.c_str(), it->second.c_str())) return moved->erase(it), true;
+        if (moved && it != moved->end() && renamePath(to, it->second)) return moved->erase(it), true;
         return SDL_RemovePath(to.c_str());
     }
     if (before) return SDL_RemovePath(to.c_str()); // (this try's, the one before it still <to>.cr1.old)
     if (!noteReplacing(to, baseName(oldOf(to)))) return false;
     SDL_RemovePath(oldOf(to).c_str());
-    if (!SDL_RenamePath(to.c_str(), oldOf(to).c_str())) return false; // (not removed: the one there kept)
+    if (!renamePath(to, oldOf(to))) return false; // (not removed: the one there kept)
     kept.push_back(to);
     return true;
 }
@@ -1463,10 +1495,10 @@ bool undoAndroid(const std::string& a, const std::vector<std::string>& made, con
     for (const std::string& m : made) {
         const auto it = std::find_if(moved.begin(), moved.end(), [&](const std::pair<std::string, std::string>& x) { return x.first == m; });
         const bool back = std::find(kept.begin(), kept.end(), m) != kept.end(); // (renamed over below)
-        if ((it == moved.end() || !SDL_RenamePath(m.c_str(), it->second.c_str())) && !SDL_RemovePath(m.c_str()) && !back && exists(m)) undone = false;
+        if ((it == moved.end() || !renamePath(m, it->second)) && !SDL_RemovePath(m.c_str()) && !back && exists(m)) undone = false;
     }
     for (const std::string& k : kept)
-        if (!SDL_RenamePath(oldOf(k).c_str(), k.c_str())) undone = false;
+        if (!renamePath(oldOf(k), k)) undone = false;
     if (undone && !SDL_RemovePath((a + kReplacing).c_str()) && exists(a + kReplacing)) undone = false;
     if (!undone) SDL_Log("setup: %s can't all be put back as it was - left to the next start", a.c_str());
     return undone;
@@ -1624,7 +1656,7 @@ bool unbundleAndroid(const SetupGame& g, const std::string& bundle, const std::s
             if (progress && total) progress(double(done + n) / double(total));
         });
         if (ok) // (android/.cr1.replacing, or the file, can't be written: a dropped bundle tried again)
-            ok = (setAside(to, kept, made, moved) && SDL_RenamePath(part.c_str(), to.c_str())) || fail(error, trf("{0}: can't be made", {to}), Failed::CantBeWritten);
+            ok = (setAside(to, kept, made, moved) && renamePath(part, to)) || fail(error, trf("{0}: can't be made", {to}), Failed::CantBeWritten);
         if (!ok) {
             SDL_RemovePath(part.c_str());
             break;
@@ -1825,11 +1857,11 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                         continue;
                     }
                     const std::string to = a + baseName(f);
-                    const bool placed = staged(f) ? SDL_RenamePath(f.c_str(), partOf(to).c_str()) : copy.file(f, partOf(to)); // (a pick copied in: moved)
-                    const bool in = placed && setAside(to, kept, made, &moved) && SDL_RenamePath(partOf(to).c_str(), to.c_str());
+                    const bool placed = staged(f) ? renamePath(f, partOf(to)) : copy.file(f, partOf(to)); // (a pick copied in: moved)
+                    const bool in = placed && setAside(to, kept, made, &moved) && renamePath(partOf(to), to);
                     if (staged(f) && placed) moved.push_back({in ? to : partOf(to), f});
                     if (!in) {
-                        if (placed && staged(f)) SDL_RenamePath(partOf(to).c_str(), f.c_str()); // (back where it was)
+                        if (placed && staged(f)) renamePath(partOf(to), f); // (back where it was)
                         else SDL_RemovePath(partOf(to).c_str());
                         undoAndroid(a, made, kept, moved);
                         return 0;
@@ -1850,12 +1882,12 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                                 SDL_RemovePath(partOf(to).c_str());
                                 continue;
                             }
-                            if (SDL_RenamePath(partOf(to).c_str(), to.c_str()) && g.androidOk(a)) {
+                            if (renamePath(partOf(to), to) && g.androidOk(a)) {
                                 made.push_back(to);
                                 continue;
                             }
                             SDL_RemovePath(partOf(to).c_str()), SDL_RemovePath(to.c_str());
-                            if (!had && !kept.empty() && kept.back() == to) SDL_RenamePath(oldOf(to).c_str(), to.c_str()), kept.pop_back(); // (the one there before, back - one that can't be is put back by the next start's recovery: no <name> beside it)
+                            if (!had && !kept.empty() && kept.back() == to) renamePath(oldOf(to), to), kept.pop_back(); // (the one there before, back - one that can't be is put back by the next start's recovery: no <name> beside it)
                         }
                         SDL_free(names);
                     }
@@ -2191,7 +2223,7 @@ bool undoJournal(const std::string& dir, const std::string& journal) {
             if (!SDL_RemovePath((dir + n).c_str()) && exists(dir + n)) undone = false;
         } else if (const std::string back = dir + base; exists(dir + n) && !isDir(back)) {
             SDL_RemovePath(back.c_str());
-            if (!SDL_RenamePath((dir + n).c_str(), back.c_str())) undone = false;
+            if (!renamePath(dir + n, back)) undone = false;
         }
     }
     return undone && (SDL_RemovePath((dir + journal).c_str()) || !exists(dir + journal));
@@ -2281,7 +2313,7 @@ void sweepLeftovers(const SetupGame& g, const std::string& folder) {
             std::string base;
             if (!ownAside(n, base) || !exists(dir + n) || (vita && !mine && trilogyName(n))) continue;
             const std::string old = dir + n, back = dir + base;
-            if (!exists(back)) SDL_RenamePath(old.c_str(), back.c_str());
+            if (!exists(back)) renamePath(old, back);
             else removeTree(old);
         }
         // (a <name>.cr1/ - a <name>.cr1.old/ put back by its last extension alone -: renamed <name> where that isn't
@@ -2291,7 +2323,7 @@ void sweepLeftovers(const SetupGame& g, const std::string& folder) {
             std::string base;
             if (!ownStripped(dir, kind, n, base)) continue;
             if (!present(dir + base) && !present(dir + base + ownName("old")) && !present(dir + base + kLegacyOld))
-                SDL_RenamePath((dir + n).c_str(), (dir + base).c_str());
+                renamePath(dir + n, dir + base);
             else SDL_Log("setup: %s%s left - %s (or a copy of it set aside) is there too", dir.c_str(), n.c_str(), base.c_str());
         }
         // (the trilogy's folder set aside as vita/PCSG00457.old - the four ports' name for it there; that exact name, no
@@ -2299,7 +2331,7 @@ void sweepLeftovers(const SetupGame& g, const std::string& folder) {
         // its place. Beside one, it is left as it is: the next Vita setup's publishDir takes it, as the other ports' do)
         if (vita && mine)
             if (const std::string old = dir + "PCSG00457.old", back = dir + "PCSG00457"; isDir(old) && !present(back))
-                SDL_RenamePath(old.c_str(), back.c_str());
+                renamePath(old, back);
     }
 }
 
