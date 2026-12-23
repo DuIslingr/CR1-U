@@ -1,6 +1,7 @@
 // The motion cross-fade (mdl_set_act_motion / mdl_actctl_prc / __mceActionSegment_calcBlendTransform)
 // and actions with empty segments past the last node (c111's warp crystal)
 #include "scene/pose.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -113,6 +114,47 @@ int main() {
     cr::computeBlendedLocalPoses(sk, &loop, 3.5f, &loop, 4.5f, 0.5f, p, -1.0f, -1.0f, 1.0f, 4.0f);
     bad += !near(p[0].t[0], 2.5f);
 
-    std::printf("pose blend: weighted sum, slerp, 2-frame change, changes in the frame, cuts, sub-frame steps, loop boundary, empty tail; %d problems\n", bad);
+    // A turn keyed as its other Euler triple from one frame to the next ((x, y, z) and (x + 1/2, 1/2 - y, z + 1/2) turns:
+    // one rotation, j001's head in its motion 3): drawn between the two frames - alone, and under a blend -, still that
+    // turn, not the angles' halfway point (CR1-U #24: 169 degrees off for a moment)
+    {
+        cr::Action flip;
+        flip.duration = 2;
+        flip.segments.resize(1);
+        cr::Track r;
+        r.type = 5, r.comps = 3;
+        const float triples[2][3] = {{0.1f, 0.2f, 0.3f}, {0.6f, 0.3f, 0.8f}};
+        for (int f = 0; f < 2; ++f) {
+            cr::Key k;
+            k.time = float(f), k.mode = 1, k.n = 1;
+            for (int c = 0; c < 3; ++c) k.v[c] = triples[f][c];
+            r.keys.push_back(k);
+        }
+        flip.segments[0].push_back(r);
+        std::vector<cr::NodePose> a, b, mid;
+        cr::computeLocalPoses(sk, &flip, 0, a);
+        cr::computeLocalPoses(sk, &flip, 1, b);
+        const auto apart = [](const cr::NodePose& x, const cr::NodePose& y) {
+            float d = 0;
+            for (int c = 0; c < 3; ++c)
+                for (int k = 0; k < 3; ++k) d = std::max(d, std::fabs(x.cols[c][k] - y.cols[c][k]));
+            return d;
+        };
+        bad += apart(a[0], b[0]) > 1e-4f; // (the two triples: one turn)
+        for (float t : {1.0f / 3, 0.5f, 2.0f / 3}) {
+            cr::computeLocalPoses(sk, &flip, t, mid);
+            bad += apart(mid[0], a[0]) > 1e-3f;
+            cr::computeBlendedLocalPoses(sk, &flip, t, &flip, t, 0.5f, mid);
+            bad += apart(mid[0], a[0]) > 1e-3f;
+        }
+        // (and a real turn between two frames: slerped - a Z turn of 0.1 keyed over one frame, a third of it a third in)
+        r.keys[0].v[0] = r.keys[0].v[1] = r.keys[0].v[2] = 0, r.keys[1].v[0] = r.keys[1].v[1] = 0, r.keys[1].v[2] = 0.1f;
+        flip.segments[0] = {r};
+        cr::computeLocalPoses(sk, &flip, 1.0f / 3, mid);
+        bad += !near(zTurn(mid[0]), 0.1f / 3);
+    }
+
+    std::printf("pose blend: weighted sum, slerp, 2-frame change, changes in the frame, cuts, sub-frame steps, loop boundary, a turn keyed "
+                "as its other Euler triple, empty tail; %d problems\n", bad);
     return bad ? 1 : 0;
 }

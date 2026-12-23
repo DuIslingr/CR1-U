@@ -4014,9 +4014,11 @@ void drawBattleHud(App& app, float W, float H) {
         else m.piece(t[0], t[1], t[2], t[3], 32, 32, a, 1, 0x14 / 255.f, 0x23 / 255.f);
     }
     if (g != 0 && b.breakPop > 1.0f) { // the label pops in large (12840-12902: tex2d_add_sca at the badge +
-        // (32 (s - 1), 10 (s - 1)), x s about its centre, opaque)
+        // (32 (s - 1), 10 (s - 1)), x s about its centre, opaque) - the label's own piece, (192 / 256, 120, 64, 64) in menu
+        // units (12884 / 12862). The Retina branch's (384 / 512, 240, 128, 128) (12892 / 12854) are the 2048 sheet's pixels;
+        // read as menu units they took the item icons at (768 / 1024, 480): three eggs on Even -> Player (#25)
         const float s = b.breakPop, sz = 64 * s, cx = 32 + (s - 1) * 32, cy = 32 + (s - 1) * 10;
-        m.pieceTo(cx - sz / 2, cy - sz / 2, sz, sz, g < 0 ? 512 : 384, 240, 128, 128, a);
+        m.pieceTo(cx - sz / 2, cy - sz / 2, sz, sz, g < 0 ? 256 : 192, 120, 64, 64, a);
     } else
         m.piece(0, 0, g == 0 ? 320 : g < 0 ? 256 : 192, 120, 64, 64, a);
     m.setOffset(0, 0);

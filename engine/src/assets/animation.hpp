@@ -41,5 +41,10 @@ bool evaluateTrack(const Track& track, float time, float* out);
 // As above, but interpolates the last loop frame toward loopStart instead of sampling the
 // non-looping continuation after loopEnd. Times at or beyond loopEnd wrap into the loop.
 bool evaluateTrackLooped(const Track& track, float time, float loopStart, float loopEnd, float* out);
+// What both take a moment between two whole frames from: those frames sampled - `a` the one before, `b` the next (after a
+// loop's last frame, its start; no loop: loopEnd <= loopStart) - and how far between them (`frac`): 2. A whole frame, or a
+// moment where either can't be sampled (sampled as it is): 1, `a` alone. 0: neither. (A rotation is blended as a rotation
+// from these: scene/pose.cpp)
+int sampleTrackFrames(const Track& track, float time, float loopStart, float loopEnd, float* a, float* b, float& frac);
 
 } // namespace cr

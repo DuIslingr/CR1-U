@@ -10129,6 +10129,7 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
             app.playerChar = std::clamp(SDL_atoi(ld), 0, 7);
             cr::changeRoute(app.game, &app.itemTable, app.playerChar / 2);
         }
+        if (const char* seed = SDL_getenv("CR_BATTLE_SEED")) app.rng.seed(uint32_t(SDL_atoi(seed))); // (two builds' captures alike: the same cameras, rolls)
         startBattle(app, {app.captureBattle[0], app.captureBattle[1], -1, SDL_getenv("CR_BATTLE_STRIKE") ? SDL_atoi(SDL_getenv("CR_BATTLE_STRIKE")) : 0}, 0);
         // --battle-view top|commands|targets|items|escape|hit|results: a screen of it; intro@n: the
         // opening n battle frames in (btl_main 200 at kIntroWhite)
@@ -10153,8 +10154,21 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
         if (v == "escape") battleChooseTop(app, 2);
         if (v == "options") battleChooseTop(app, 3), app.optionsAnim = 100;
         if (v.rfind("break@", 0) == 0) { // break@n: the Break effect (btlbreak_effect_prc), its n-th frame
-            startBreakFx(app);
-            for (int f = 0, n = SDL_atoi(v.c_str() + 6); f < n; ++f) stepBreakFx(app);
+            // (CR_BREAK_FROM=<gauge>: the badge's points before it, the battle stepped - the badge's gauge and its label's pop
+            // follow - as the self-test's Break; CR_BREAK_TO=player: the pair takes it, not the enemies)
+            const int n = SDL_atoi(v.c_str() + 6);
+            if (const char* from = SDL_getenv("CR_BREAK_FROM")) {
+                for (int f = 0; f < 60 && b.phase != App::Battle::Command; ++f) stepBattle(app);
+                b.phase = App::Battle::Acting, b.turnOn = false;
+                b.rules.breakStarted = true, b.rules.breakGauge = b.rules.breakTarget = b.gaugeShown = SDL_atoi(from);
+                if (const char* to = SDL_getenv("CR_BREAK_TO"); to && SDL_strcmp(to, "player") == 0) b.rules.breakFlags |= 0x400 | 0x800;
+                startBreakFx(app);
+                for (int f = 0; f < n && b.breakFx.on; ++f) stepBattle(app);
+                std::printf("battle view %s: gauge %d shown %d, pop %.2f\n", v.c_str(), b.rules.breakGauge, b.gaugeShown, b.breakPop);
+            } else {
+                startBreakFx(app);
+                for (int f = 0; f < n; ++f) stepBreakFx(app);
+            }
         }
         if (v.rfind("effect", 0) == 0) { // effect<id>[@frame]: that effect on the first enemy, some frames in
             const int id = SDL_atoi(v.c_str() + 6);
@@ -10253,6 +10267,24 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
                 stepBattle(app);
             }
             std::printf("battle view genehit: escher mp %d, enemy hp %d/%d\n", b.rules.f[0].mp, b.rules.f[2].hp, b.rules.f[2].hpMax);
+        }
+        // attack@n: the pair's attack (CR_BATTLE_SOLO: the leader's own) on the first enemy, n frames into its turn - with
+        // --settle-fps 60 --settle-moving and CR_CAPTURE_EVERY, the moments drawn between its 20 Hz frames (#24)
+        if (v.rfind("attack@", 0) == 0) {
+            const int at = SDL_atoi(v.c_str() + 7);
+            const bool solo = SDL_getenv("CR_BATTLE_SOLO") != nullptr;
+            for (int f = 0; f < 6000 && b.active; ++f) {
+                if (b.phase == App::Battle::Command && b.menu == App::Battle::Top) {
+                    battleChooseTop(app, b.rules.f[0].alive() && b.rules.f[1].alive() && !solo ? 1 : 0);
+                    battleChooseCommand(app, 0);
+                    if (b.menu == App::Battle::Targets) battleChooseTarget(app, b.picks[0]);
+                    if (b.menu == App::Battle::Commands) battleChooseCommand(app, 0), battleChooseTarget(app, b.picks[0]);
+                }
+                if (b.turnOn && b.turn.kind == cr::kCmdAttack && b.turn.actors[0] < 2 && b.turnFrame >= at) break;
+                if (b.phase == App::Battle::Won || b.phase == App::Battle::Lost) break;
+                stepBattle(app);
+            }
+            std::printf("battle view %s: turn frame %d, action %d, pair %d\n", v.c_str(), b.turnFrame, b.turn.action, int(b.rules.pair));
         }
         const int hitWanted = v.rfind("hit", 0) == 0 ? std::max(1, SDL_atoi(v.c_str() + 3)) : 0;
         int hitsSeen = 0;

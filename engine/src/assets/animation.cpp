@@ -200,47 +200,44 @@ bool evaluateAt(const Track& tr, float time, float* out) {
 // The game poses at its 20 frames a second - whole frames, where a track of a key every frame
 // sits on its keys. Between them (a faster frame rate) the Hermite curve would swing (13.8 deg
 // off the keys' line in j002e23's loop: a jitter), so a moment between frames is the two frames
-// it lies between, blended - a rotation (turns) the short way round
-bool evaluateTrack(const Track& tr, float time, float* out) {
-    const float whole = std::floor(time), frac = time - whole;
-    if (frac < 1e-4f || frac > 1 - 1e-4f || tr.comps > 4) return evaluateAt(tr, std::round(time), out);
-    float a[4], b[4];
-    if (!evaluateAt(tr, whole, a) || !evaluateAt(tr, whole + 1, b)) return evaluateAt(tr, time, out);
-    for (int i = 0; i < tr.comps; ++i) {
-        float d = b[i] - a[i];
-        if (tr.type >= 5 && tr.type <= 10) d -= std::round(d); // (rotations: the short way)
-        out[i] = a[i] + d * frac;
-    }
-    return true;
-}
-
-// The battle's loop end is exclusive. Between its last frame and that boundary the next
-// sample is loopStart, not the next key in the action's non-looping tail. This keeps wings,
-// weapons and other keyed parts continuous at loop boundaries.
-bool evaluateTrackLooped(const Track& tr, float time, float loopStart, float loopEnd, float* out) {
-    if (!(loopEnd > loopStart) || tr.comps > 4) return evaluateTrack(tr, time, out);
-    const float span = loopEnd - loopStart;
-    if (time >= loopEnd) {
+// it lies between, blended. The battle's loop end is exclusive: between its last frame and that
+// boundary the next frame is loopStart, not the next key in the action's non-looping tail (wings,
+// weapons and other keyed parts continuous at loop boundaries)
+int sampleTrackFrames(const Track& tr, float time, float loopStart, float loopEnd, float* a, float* b, float& frac) {
+    frac = 0;
+    const bool looped = loopEnd > loopStart && tr.comps <= 4;
+    if (looped && time >= loopEnd) {
+        const float span = loopEnd - loopStart;
         float offset = std::fmod(time - loopStart, span);
         if (offset < 0) offset += span;
         time = loopStart + offset;
     }
-    if (time < loopStart) return evaluateTrack(tr, time, out);
-
-    const float whole = std::floor(time), frac = time - whole;
-    if (frac < 1e-4f || frac > 1 - 1e-4f) return evaluateAt(tr, std::round(time), out);
-
-    float a[4], b[4];
-    if (!evaluateAt(tr, whole, a)) return evaluateTrack(tr, time, out);
+    const float whole = std::floor(time), f = time - whole;
+    if (f < 1e-4f || f > 1 - 1e-4f || tr.comps > 4) return evaluateAt(tr, std::round(time), a) ? 1 : 0;
+    const bool inLoop = looped && time >= loopStart;
     float next = whole + 1.0f;
-    if (next >= loopEnd) next = loopStart + (next - loopEnd);
-    if (!evaluateAt(tr, next, b)) return evaluateTrack(tr, time, out);
-    for (int i = 0; i < tr.comps; ++i) {
-        float d = b[i] - a[i];
-        if (tr.type >= 5 && tr.type <= 10) d -= std::round(d);
-        out[i] = a[i] + d * frac;
+    if (inLoop && next >= loopEnd) next = loopStart + (next - loopEnd);
+    if (!evaluateAt(tr, whole, a) || !evaluateAt(tr, next, b)) {
+        if (inLoop) return sampleTrackFrames(tr, time, -1, -1, a, b, frac); // (as the clip runs on, past the loop)
+        return evaluateAt(tr, time, a) ? 1 : 0;
     }
-    return true;
+    frac = f;
+    return 2;
 }
+
+// (a rotation's angles (turns) one by one the short way round: what a drawing uses is scene/pose.cpp's, blended as a rotation)
+bool evaluateTrackLooped(const Track& tr, float time, float loopStart, float loopEnd, float* out) {
+    float b[4], frac = 0;
+    const int n = sampleTrackFrames(tr, time, loopStart, loopEnd, out, b, frac);
+    if (n == 2)
+        for (int i = 0; i < tr.comps; ++i) {
+            float d = b[i] - out[i];
+            if (tr.type >= 5 && tr.type <= 10) d -= std::round(d);
+            out[i] += d * frac;
+        }
+    return n > 0;
+}
+
+bool evaluateTrack(const Track& tr, float time, float* out) { return evaluateTrackLooped(tr, time, -1, -1, out); }
 
 } // namespace cr

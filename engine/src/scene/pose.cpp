@@ -1,5 +1,6 @@
 #include "scene/pose.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -26,6 +27,66 @@ void euler(int type, const float* turns, float cols[3][3]) {
     }
     for (int c = 0; c < 3; ++c)
         for (int k = 0; k < 3; ++k) cols[c][k] = r[k][c];
+}
+
+// A turn's quaternion (w, x, y, z) from its three columns, and back
+void toQuat(const float cols[3][3], float q[4]) {
+    const auto m = [&](int r, int c) { return cols[c][r]; };
+    const float tr = m(0, 0) + m(1, 1) + m(2, 2);
+    if (tr > 0) {
+        const float s = std::sqrt(tr + 1) * 2;
+        q[0] = s / 4, q[1] = (m(2, 1) - m(1, 2)) / s, q[2] = (m(0, 2) - m(2, 0)) / s, q[3] = (m(1, 0) - m(0, 1)) / s;
+    } else if (m(0, 0) > m(1, 1) && m(0, 0) > m(2, 2)) {
+        const float s = std::sqrt(1 + m(0, 0) - m(1, 1) - m(2, 2)) * 2;
+        q[0] = (m(2, 1) - m(1, 2)) / s, q[1] = s / 4, q[2] = (m(0, 1) + m(1, 0)) / s, q[3] = (m(0, 2) + m(2, 0)) / s;
+    } else if (m(1, 1) > m(2, 2)) {
+        const float s = std::sqrt(1 + m(1, 1) - m(0, 0) - m(2, 2)) * 2;
+        q[0] = (m(0, 2) - m(2, 0)) / s, q[1] = (m(0, 1) + m(1, 0)) / s, q[2] = s / 4, q[3] = (m(1, 2) + m(2, 1)) / s;
+    } else {
+        const float s = std::sqrt(1 + m(2, 2) - m(0, 0) - m(1, 1)) * 2;
+        q[0] = (m(1, 0) - m(0, 1)) / s, q[1] = (m(0, 2) + m(2, 0)) / s, q[2] = (m(1, 2) + m(2, 1)) / s, q[3] = s / 4;
+    }
+}
+void fromQuat(const float q[4], float cols[3][3]) {
+    const float w = q[0], x = q[1], y = q[2], z = q[3];
+    const float r[3][3] = {{1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
+                           {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
+                           {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}};
+    for (int c = 0; c < 3; ++c)
+        for (int k = 0; k < 3; ++k) cols[c][k] = r[k][c];
+}
+
+// A rotation track's turn at `time`, as three columns. Between two whole frames (drawn faster than the game's 20 a second)
+// the two frames' turns blended as turns - slerped the short way round -, not angle by angle: one turn is two Euler
+// triples ((x, y, z) and (x + 1/2, 1/2 - y, z + 1/2) turns for XYZ), and a keyed motion can go from one to the other
+// between two frames; halfway between their angles is neither frame's turn (j001's head in its motion 3: whole frames 31
+// degrees apart, the moment between them 169 degrees off - a head or a hand flicking round for a moment, CR1-U #24)
+bool rotationAt(const Track& tr, float time, float loopStart, float loopEnd, float cols[3][3]) {
+    if (tr.comps != 3 || tr.type < 5 || tr.type > 10) return false;
+    float a[4], b[4], frac = 0;
+    const int n = sampleTrackFrames(tr, time, loopStart, loopEnd, a, b, frac);
+    if (n == 0) return false;
+    euler(tr.type, a, cols);
+    if (n == 1) return true;
+    float next[3][3], p[4], q[4];
+    euler(tr.type, b, next);
+    toQuat(cols, p), toQuat(next, q);
+    float dot = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3];
+    if (dot < 0) // (q and -q: one turn - the nearer of the two)
+        for (float& v : q) v = -v;
+    dot = std::min(std::fabs(dot), 1.0f);
+    float wp = 1 - frac, wq = frac;
+    if (dot < 0.9995f) {
+        const float theta = std::acos(dot), s = std::sin(theta);
+        wp = std::sin((1 - frac) * theta) / s, wq = std::sin(frac * theta) / s;
+    }
+    float r[4], len = 0;
+    for (int k = 0; k < 4; ++k) r[k] = wp * p[k] + wq * q[k], len += r[k] * r[k];
+    len = std::sqrt(len);
+    if (!(len > 0)) return true; // (the frame before, as it is)
+    for (float& v : r) v /= len;
+    fromQuat(r, cols);
+    return true;
 }
 
 Mat4 localMatrix(const float cols[3][3], const float* t, const float* s) {
@@ -103,12 +164,13 @@ void computeLocalPoses(const Skeleton& skel, const Action* action, float time, s
         std::memcpy(p.s, node.scale, sizeof p.s);
         if (animate && i < action->segments.size()) {
             for (const Track& tr : action->segments[i]) {
+                if (tr.type >= 5 && tr.type <= 10) {
+                    rotationAt(tr, time, loopStart, loopEnd, p.cols);
+                    continue;
+                }
                 float v[4];
-                const bool evaluated = loopEnd > loopStart ? evaluateTrackLooped(tr, time, loopStart, loopEnd, v)
-                                                             : evaluateTrack(tr, time, v);
-                if (tr.comps != 3 || !evaluated) continue;
+                if (tr.comps != 3 || !evaluateTrackLooped(tr, time, loopStart, loopEnd, v)) continue;
                 if (tr.type == 1) std::memcpy(p.t, v, sizeof p.t);
-                else if (tr.type >= 5 && tr.type <= 10) euler(tr.type, v, p.cols);
                 else if (tr.type == 11) std::memcpy(p.s, v, sizeof p.s);
             }
         }
@@ -143,23 +205,22 @@ void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fr
                 continue;
             used[a] = true;
             for (const Track& tr : act->segments[i]) {
+                if (tr.type >= 5 && tr.type <= 10) {
+                    float cols[3][3];
+                    if (!rotationAt(tr, times[a], loopStarts[a], loopEnds[a], cols)) continue;
+                    for (int r = 0; r < 2; ++r)
+                        for (int c = 0; c < 3; ++c) ax[r][c] += weights[a] * cols[r][c], own[a][r][c] = cols[r][c];
+                    anyR = turned[a] = true;
+                    continue;
+                }
                 float v[4];
-                const bool evaluated = loopEnds[a] > loopStarts[a]
-                                           ? evaluateTrackLooped(tr, times[a], loopStarts[a], loopEnds[a], v)
-                                           : evaluateTrack(tr, times[a], v);
-                if (tr.comps != 3 || !evaluated) continue;
+                if (tr.comps != 3 || !evaluateTrackLooped(tr, times[a], loopStarts[a], loopEnds[a], v)) continue;
                 if (tr.type == 1) {
                     for (int c = 0; c < 3; ++c) t[c] += weights[a] * v[c];
                     anyT = moved[a] = true;
                 } else if (tr.type == 11) {
                     for (int c = 0; c < 3; ++c) s[c] += weights[a] * v[c];
                     anyS = scaled[a] = true;
-                } else if (tr.type >= 5 && tr.type <= 10) {
-                    float cols[3][3];
-                    euler(tr.type, v, cols);
-                    for (int r = 0; r < 2; ++r)
-                        for (int c = 0; c < 3; ++c) ax[r][c] += weights[a] * cols[r][c], own[a][r][c] = cols[r][c];
-                    anyR = turned[a] = true;
                 }
             }
         }

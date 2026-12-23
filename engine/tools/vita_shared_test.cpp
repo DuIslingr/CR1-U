@@ -12,11 +12,13 @@
 
 #include <SDL3/SDL.h>
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -67,7 +69,11 @@ int main() {
         if (!ok) ++problems, std::printf("vita shared FAILED: %s\n", what);
     };
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / ("cr1-vita-shared-" + std::to_string(SDL_GetTicksNS()));
+    // (a folder of this run's own: SDL_GetTicksNS() is a few ns at a first call, 0 on Windows - one cr1-vita-shared-0 every
+    // run there, an earlier run's leftovers in it where its removal at the end failed)
+    const fs::path root = fs::temp_directory_path() / ("cr1-vita-shared-" + std::to_string(std::random_device{}()) + "-" +
+                                                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::remove_all(root, ec);
     const std::string game = (root / "game").u8string() + "/", v = game + "vita/", t = v + "PCSG00457/";
     const auto put = [&](const std::string& path) { // (by the path as the filesystem takes it: a UTF-8 temp folder on Windows)
         fs::create_directories(fs::u8path(path).parent_path(), ec);
@@ -92,6 +98,10 @@ int main() {
         std::string why;
         bool notACopy = false;
         const bool ok = cr::importCopy(g, dump, folder, out, why, notACopy, {});
+        if (!ok) // (said whether refused on purpose or not: a check failing after it has the reason - setup's log has a
+                 // rename's or a copy's own, the system's words)
+            std::printf("vita shared: the setup from %s into %s refused (%s; SDL's last error: %s)\n", dump.c_str(), folder.c_str(),
+                        why.empty() ? "no reason given" : why.c_str(), SDL_GetError());
         return ok ? out.vita : std::string();
     };
     auto import = [&](const std::string& dump) { return importInto(dump, game); };
