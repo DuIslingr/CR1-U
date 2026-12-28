@@ -1515,12 +1515,12 @@ void drawOptions(App& app, float, float) {
         const OptRow& row = rows[size_t(i)];
         const float y = optRowY(i - scroll), mid = y + 12;
         const bool cursor = cursorRow == i;
-        const float dim = row.enabled ? ac : ac * 0.45f;
+        const float dim = row.enabled ? ac : ac * 0.85f; // (greyed, still readable)
         // (the cursor row as the Vita shows it - white, the others 0xc8 grey, at most 0xd2 - and its gauge light cyan, while
         // the keys or a pad lead; under a finger or the mouse every row alike, 2.2.0's white at 0xb3: CRO-U #17)
         const bool focus = !app.pointerLast;
-        m.rowBar(20 + rowsX, y, row.label, row.enabled ? a : a * 0.45f, false, focus && !cursor ? 0xc8 / 255.0f : 1,
-                 (vitaLayout(app) ? 0xd2 : 0xb3) / 255.0f);
+        m.rowBar(20 + rowsX, y, row.label, row.enabled ? a : a * 0.85f, false, focus && !cursor ? 0xc8 / 255.0f : 1,
+                 (vitaLayout(app) ? 0xd2 : 0xb3) / 255.0f, 0.4f);
         // The control in the original's design units (buttons 8 above the bar, gauges 4 below),
         // scaled about (kOptCtrlX, the bar's middle)
         m.setScale(kOptCtrlX + ctrlX, mid, kOptCtrlScale);

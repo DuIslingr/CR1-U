@@ -152,14 +152,14 @@ void MenuPainter::edge(const Texture& tex, float x, float y, float w, float h, f
             if (dx || dy) r_->drawQuad(tex, X(x + float(dx)) * kScale, Y(y + float(dy)) * kScale, w, h, k, k, k, alpha);
 }
 
-void MenuPainter::text(const std::string& s, float x, float y, bool dark, float alpha, float size) {
+void MenuPainter::text(const std::string& s, float x, float y, bool dark, float alpha, float size, float outline) {
     if (!r_ || s.empty() || alpha <= 0.001f) return;
     Cached& c = rasterise(s, size * K());
     if (!c.tex.id) return;
     const float x0 = X(x) * kScale - c.pad, y0 = Y(y) * kScale - c.pad;
     const float w = c.w + 2 * c.pad, h = c.h + 2 * c.pad;
     const float k = dark ? 0.0f : 1.0f;
-    if (outline_ && cleanOutline_ && c.edgeTex.id) r_->drawQuad(c.edgeTex, x0, y0, w, h, 1 - k, 1 - k, 1 - k, alpha);
+    if (outline_ && cleanOutline_ && c.edgeTex.id) r_->drawQuad(c.edgeTex, x0, y0, w, h, 1 - k, 1 - k, 1 - k, alpha * outline);
     else if (!cleanOutline_) edge(c.tex, x, y, c.w, c.h, 1 - k, alpha);
     r_->drawQuad(c.tex, x0, y0, w, h, k, k, k, alpha);
 }
@@ -176,10 +176,10 @@ void MenuPainter::textTint(const std::string& s, float x, float y, float r, floa
     r_->drawQuad(c.tex, x0, y0, w, h, r, g, b, alpha);
 }
 
-void MenuPainter::textCentred(const std::string& s, float x, float y, bool dark, float alpha, float size) {
+void MenuPainter::textCentred(const std::string& s, float x, float y, bool dark, float alpha, float size, float outline) {
     if (!r_ || s.empty()) return;
     const Cached& c = rasterise(s, size * K());
-    text(s, x, y - c.h / kScale / K() / 2, dark, alpha, size);
+    text(s, x, y - c.h / kScale / K() / 2, dark, alpha, size, outline);
 }
 
 float MenuPainter::textWidth(const std::string& s, float size) {
@@ -187,7 +187,8 @@ float MenuPainter::textWidth(const std::string& s, float size) {
     return rasterise(s, size * K()).w / kScale / K();
 }
 
-void MenuPainter::rowBar(float x, float y, const std::string& label, float alpha, bool highlight, float shade, float cap) {
+void MenuPainter::rowBar(float x, float y, const std::string& label, float alpha, bool highlight, float shade, float cap,
+                         float outline) {
     const float a = std::min(alpha, cap);
     // Keyboard cursor: the cyan the game lights pressed controls with (tex2d colour 0xEBFF4B, A B G R:
     // R 0x4B, G 0xFF, B 0xEB - ComUty_CmdBack 0x4d4d0's pressed colour)
@@ -195,7 +196,7 @@ void MenuPainter::rowBar(float x, float y, const std::string& label, float alpha
     const float solid[4] = {r, g, b, a}, clear[4] = {r, g, b, 0};
     quad(x, y, 100, 24, solid, solid);
     quad(x + 100, y, 123, 24, solid, clear);
-    textCentred(label, x + 8, y + 12, true, alpha);
+    textCentred(label, x + 8, y + 12, true, alpha, 14, outline);
 }
 
 void MenuPainter::button(float x, float y, int word, const std::string& label, bool selected, float alpha, bool highlight) {
@@ -213,8 +214,8 @@ void MenuPainter::button(float x, float y, int word, const std::string& label, b
     } else if (!label.empty()) { // our labels: the game's font, centred on the face
         // (13, smaller to fit the face's 84: a long value - a fan translation's name - inside its button, CRO-U #19)
         const float wide = textWidth(label, 13), size = wide > 84 ? std::max(8.0f, std::floor(13.0f * 84 / wide)) : 13.0f;
-        // light like the game's words; dark on the cyan cursor face
-        textCentred(label, x + 56 - textWidth(label, size) / 2, y + 20, highlight, alpha, size);
+        // light like the game's words, under the cursor too: the cyan tint leaves the dark face dark
+        textCentred(label, x + 56 - textWidth(label, size) / 2, y + 20, false, alpha, size);
     }
 }
 

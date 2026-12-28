@@ -68,19 +68,21 @@ public:
     // The same as a parallelogram: the top edge `lean` to the right of the bottom (the battle bars, tex2d_add4)
     void slant(float x, float y, float w, float h, float lean, const float* left, const float* right);
     // Text with its top-left at (x, y), 14 units high; dark = black (style 1), else white
-    void text(const std::string& s, float x, float y, bool dark, float alpha = 1, float size = 14);
+    // (outline: the smooth outline's strength - Text Outline: Fixed)
+    void text(const std::string& s, float x, float y, bool dark, float alpha = 1, float size = 14, float outline = 1);
     float textWidth(const std::string& s, float size = 14);
     // ... in a colour (MuComFontPlateDisp's colours: the plates' yellow, grey)
     void textTint(const std::string& s, float x, float y, float r, float g, float b, float alpha = 1, float size = 14);
     // Text whose line box is centred on y (labels in bars and on buttons: this font's box is
     // taller than the iOS system font's, so a fixed top offset would sit low)
-    void textCentred(const std::string& s, float x, float y, bool dark, float alpha = 1, float size = 14);
+    void textCentred(const std::string& s, float x, float y, bool dark, float alpha = 1, float size = 14, float outline = 1);
 
     // ComUty_OptCategoryDraw: a 24-tall white bar (100 solid, 123 fading out, alpha up to
     // 0xB3) with the label in black at (x + 8, y + 5). `highlight` tints the bar (keyboard
     // cursor - an addition: the original is touch-only)
     // (shade: the bar's white - the Vita's 0xc8 grey off the cursor row; cap: its alpha at most - 0xb3, the Vita's 0xd2)
-    void rowBar(float x, float y, const std::string& label, float alpha, bool highlight, float shade = 1, float cap = 179.0f / 255.0f);
+    void rowBar(float x, float y, const std::string& label, float alpha, bool highlight, float shade = 1, float cap = 179.0f / 255.0f,
+                float outline = 1); // (outline: the label's, as text's)
     // ComUty_CmdBottom: a button at (x, y), 104 x 40 base, 112 x 32 face; the label is word
     // picture `word` (5 x 88 x 24 grid at (0, 512)) or, when word < 0, `text`
     void button(float x, float y, int word, const std::string& text, bool selected, float alpha, bool highlight);
