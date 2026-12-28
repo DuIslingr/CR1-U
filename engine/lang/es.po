@@ -62,9 +62,9 @@ msgstr "{0} (parcheado sobre el inglés)"
 
 #: src/app/menus.cpp
 msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+"The Vita/iOS saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
 msgstr ""
-"Las partidas de Vita se copiaron, pero no se pudo crear con ellas la partida del juego. Se sigue usando tu partida anterior; vuelve a intentar la importación."
+"Las partidas de Vita/iOS se copiaron, pero no se pudo crear con ellas la partida del juego. Se sigue usando tu partida anterior; vuelve a intentar la importación."
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -123,8 +123,8 @@ msgstr ""
 "Muestra la ayuda de controles y el estado en pantalla. Si no, se oculta la ayuda WASD; F3 la alterna."
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Importar partidas Vita"
+msgid "Import Vita/iOS Saves"
+msgstr "Importar partidas Vita/iOS"
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -132,9 +132,9 @@ msgstr "Examinar"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr ""
-"Elige la exportación descifrada de las partidas de Vita. Se hará una copia de seguridad de las existentes."
+"Elige la exportación descifrada de las partidas de Vita/iOS. Se hará una copia de seguridad de las existentes."
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -574,21 +574,21 @@ msgstr "MetalFX es de Apple: solo macOS"
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+"An import of Vita/iOS saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
-"Una importación de partidas de Vita se interrumpió y solo se pudo completar en parte: algunas partidas son las importadas y las demás siguen siendo las de antes. El juego intentará completarla en el próximo inicio."
+"Una importación de partidas de Vita/iOS se interrumpió y solo se pudo completar en parte: algunas partidas son las importadas y las demás siguen siendo las de antes. El juego intentará completarla en el próximo inicio."
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
+"An import of Vita/iOS saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita/iOS saves again from Options."
 msgstr ""
-"Una importación de partidas de Vita con el conversor (tools/import_vita_save.py) se interrumpió: puede que algunas partidas sean las importadas y otras las de antes. Restaura las partidas de su carpeta de copia de seguridad si creó una y luego borra .vita-import-pending.json de la carpeta de partidas, o vuelve a importar las partidas de Vita desde las Opciones."
+"Una importación de partidas de Vita/iOS con el conversor (tools/import_vita_save.py) se interrumpió: puede que algunas partidas sean las importadas y otras las de antes. Restaura las partidas de su carpeta de copia de seguridad si creó una y luego borra .vita-import-pending.json de la carpeta de partidas, o vuelve a importar las partidas de Vita/iOS desde las Opciones."
 
 #: src/main.cpp
 msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+"The game's save couldn't be made from the Vita/iOS saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
 msgstr ""
-"No se pudo crear la partida a partir de las partidas de Vita, y no se pudieron restaurar todos los archivos que reemplazaron: hay copias en la carpeta vita-backup de la carpeta de partidas."
+"No se pudo crear la partida a partir de las partidas de Vita/iOS, y no se pudieron restaurar todos los archivos que reemplazaron: hay copias en la carpeta vita-backup de la carpeta de partidas."
 
 #: src/main.cpp
 msgid ""

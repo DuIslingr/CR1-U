@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert decrypted Chaos Rings Vita saves to the ports' save formats.
+"""Convert decrypted Chaos Rings Vita saves, or iOS ones, to the ports' save formats.
 
 Python 3.9+, standard library only. See docs/VITA_SAVES.md. Input files are
 never modified. --output is explicit; existing files require --replace and
@@ -276,6 +276,7 @@ def inflate(data):
 
 
 def cr3_json(data):
+    """a Vita CR3 save's document: its length, then its text - compressed or not"""
     if len(data) < 4:
         raise InvalidSave("truncated CR3 save")
     size = unpack(data, "I", 0)[0]
@@ -286,6 +287,11 @@ def cr3_json(data):
         if len(encoded) < 20 or unpack(encoded, "I", 16)[0] != len(encoded) - 20:
             raise InvalidSave("invalid CR3 compressed length")
         encoded = inflate(encoded[20:])
+    return cr3_text(encoded)
+
+
+def cr3_text(encoded):
+    """the document of CR3's save text (an iOS save's whole content, a Vita one's payload)"""
     if len(encoded) % 2:
         raise InvalidSave("odd encoded CR3 payload length")
     decoded = bytearray()
@@ -418,9 +424,53 @@ def resolve(source, game):
     return root
 
 
+# The iOS apps keep the same saves in their Documents folder under other names: CR1's, Omega's and CR2's the Vita's records
+# byte for byte, CR3's data001.bin .. data003.bin its slots 1 .. 3 (cr3_text). As the native importer's (vita_import.hpp)
+RECORD_SIZE = {"cr1": 0xc24, "omega": 0x1558, "cr2": 0x910}
+
+
+def ios_name(game, n):
+    if game == "cr3":
+        return f"data{n:03}.bin"
+    return ("system.dat", "game.dat" if game == "cr2" else "data.dat", "cont.dat")[n]
+
+
+def ios_saves(folder, game):
+    """whether `folder` holds the game's iOS saves (CR1's and Omega's data.dat share the name: told by the size)"""
+    if game == "cr3":
+        return any((folder / ios_name(game, n)).is_file() for n in range(1, 4))
+    p = folder / ios_name(game, 1)
+    return p.is_file() and p.stat().st_size == RECORD_SIZE[game]
+
+
+def ios_folder(chosen, game):
+    """the folder of the game's iOS saves: the one chosen, its Documents, or a folder in it; None if there is none"""
+    for p in (chosen, chosen / "Documents"):
+        if ios_saves(p, game):
+            return p
+    found = []
+    for child in sorted(chosen.iterdir()):
+        try:
+            found += [p for p in (child, child / "Documents") if ios_saves(p, game)][:1]
+        except OSError:  # (one that can't be looked into: not the saves')
+            continue
+    if len(found) > 1:
+        raise InvalidSave("several folders here hold iOS saves of this game: choose one of them")
+    return found[0] if found else None
+
+
 def convert(source, game):
     root = resolve(source, game)
     title, slot = TITLES[game]
+    def path(n):
+        return root / (ios_name(game, n) if ios else f"SAVEDATA{slot + n:04}.bin")
+    ios = False
+    if not any(path(n).exists() for n in (range(1, 4) if game == "cr3" else (1,))):
+        chosen = source if source.is_dir() else source.parent
+        found = ios_folder(chosen, game)
+        if found is None and (game == "cr3" or not (chosen / ios_name(game, 1)).is_file()):
+            raise InvalidSave(f"no saves of this game here (Vita: {path(1).name}, iOS: {ios_name(game, 1)})")
+        root, ios = found or chosen, True  # (one of another size - another game's: told so by binary)
     outputs, notes, used = {}, [], {}  # used: source path -> digest of the very bytes converted
     def load(p, size=None):
         data = p.read_bytes()
@@ -428,16 +478,17 @@ def convert(source, game):
             binary(p, size, data)
         return data, hashlib.sha256(data).hexdigest()
     def read(n, size=None):
-        p = root / f"SAVEDATA{slot + n:04}.bin"
+        p = path(n)
         data, used[str(p)] = load(p, size)
         return data
     if game == "cr3":
-        read(0)  # include original global settings in the source manifest
+        if not ios:
+            read(0)  # include original global settings in the source manifest
         for i in range(1, 4):
-            p = root / f"SAVEDATA{slot + i:04}.bin"
+            p = path(i)
             if not p.exists():
                 continue
-            doc = cr3_json(read(i))
+            doc = (cr3_text if ios else cr3_json)(read(i))
             outputs[f"save{i}.txt"] = cr3_save(doc)
             # Preserve original-only records (online metadata, achievements, alternate VS
             # loadouts, etc.) separately; the source export is never changed.
@@ -446,10 +497,10 @@ def convert(source, game):
                 sidecar.encode("utf-8")
             except UnicodeEncodeError:  # (a lone surrogate from a \ud800 escape: kept, as an escape)
                 sidecar = json.dumps(doc, ensure_ascii=True, indent=2) + "\n"
-            outputs[f"vita-slot{i}.json"] = sidecar
+            outputs[f"{'ios' if ios else 'vita'}-slot{i}.json"] = sidecar
     else:
         if game == "cr2":
-            p = root / f"SAVEDATA{slot:04}.bin"
+            p = path(0)
             system, digest = load(p)
             binary(p, len(system), system)
             if len(system) not in (0x98, 0xb8):
@@ -457,16 +508,15 @@ def convert(source, game):
             used[str(p)] = digest
             outputs["system.txt"] = "CR2-U system 1\n" + line("flags", flags(system, 4, 0x7c)) + "\n" + line("options", cr2_options(system)) + "\n"
             make = lambda d, stamp: {"save1.txt": cr2_save(d, system, stamp)}
-            size = 0x910
         else:
             make = cr1_saves if game == "cr1" else omega_saves
-            size = 0xc24 if game == "cr1" else 0x1558
-        p = root / f"SAVEDATA{slot + 1:04}.bin"
+        size = RECORD_SIZE[game]
+        p = path(1)
         outputs.update(make(read(1, size), int(p.stat().st_mtime)))
         # A stale continue file must never take priority over a newly imported manual save.
         if game == "cr2":
             outputs["cont.txt"] = outputs["save1.txt"]
-        suspend = root / f"SAVEDATA{slot + 2:04}.bin"
+        suspend = path(2)
         if suspend.exists():
             try:
                 d, digest = load(suspend, size)
@@ -477,7 +527,7 @@ def convert(source, game):
                 notes.append(f"Skipped suspend save: {err}. Using the valid manual save for resume.")
     if not any(k.startswith("save") for k in outputs):
         raise InvalidSave("no gameplay slots found")
-    manifest = {"game": game, "title": title, "notes": notes,
+    manifest = {"game": game, "title": "iOS" if ios else title, "notes": notes,
                 "sources": used,
                 "outputs": sorted(outputs)}
     outputs["vita-import.json"] = json.dumps(manifest, indent=2) + "\n"
@@ -675,7 +725,7 @@ def install_locked(outputs, destination, replace):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="export folder containing PCSG folders, or one game's PCSG folder")
+    parser.add_argument("source", type=Path, help="Vita export folder containing PCSG folders, one game's PCSG folder, or the folder of iOS saves")
     parser.add_argument("--game", choices=TITLES, required=True)
     parser.add_argument("--output", type=Path, required=True, help="destination profile or a new staging folder")
     parser.add_argument("--replace", action="store_true", help="replace destination files after making a backup")

@@ -9,7 +9,7 @@ and iOS. It was rebuilt from scratch by studying the iPad's *Chaos Rings HD* 1.0
 story scenes, battles, menus and all 64 puzzle rooms - from your own copy (the iOS, Android or PlayStation Vita
 release), with no emulator, at any resolution and frame rate, with controller, keyboard, mouse and touch. On top of the
 original it adds Vulkan rendering with FSR and DLSS upscaling, faster field and battle speeds, HD texture and model
-replacements, a fan translation as a language of its own, its own menus in nine languages, Vita save import, the Vita's
+replacements, a fan translation as a language of its own, its own menus in nine languages, Vita and iOS save import, the Vita's
 trophies and optional cheats - the complete list is in [docs/FEATURES.md](docs/FEATURES.md).
 
 > **No game files are included.** The engine is new code; it loads the game from your own copy when it starts. There is
@@ -126,7 +126,7 @@ option back.
 | Environment Effects | On / Off (the original's) |
 | Lock Screen Orientation | On / Off (the original's) |
 | Control Hints | On / Off - the key help and status overlay (also F3) |
-| Import Vita Saves | Choose Folder - on the title screen's Options only, see [Saves](#saves) |
+| Import Vita/iOS Saves | Choose Folder - on the title screen's Options only, see [Saves](#saves) |
 | Vita Assets / Android Assets | the add-on copy in use - its folder's name: one found in `vita/` / `android/`, or one Enter picks (on Android there is no folder dialog: the game folder's `vita/` / `android/`) - or Off (Left / Right turns it on or off, from the next start) |
 | Field Speed / Battle Speed | Off, 2x, 3x, 4x, 5x - see [Gameplay options](#gameplay-options) |
 | Swap ○ and × | Off (○ confirms, as on the Vita) / On |
@@ -254,7 +254,7 @@ the Vita's. Their names and pictures come from the Vita copy when you have it.
 (Japanese, English, French, German, Spanish, Simplified and Traditional Chinese, Korean). `--language <0-8>` starts in
 one (`chaosrings --help` lists the numbers).
 
-**Menu Language:** the port's own text - its options, the first start's setup and the Vita save import - in English,
+**Menu Language:** the port's own text - its options, the first start's setup and the Vita and iOS save import - in English,
 Japanese, French, German, Spanish, Simplified and Traditional Chinese, Korean and Russian. Auto, the default, follows the
 text language (and the fan translation's while it is chosen). The Russian wording is metastigma's; the others are machine
 translations, not yet reviewed, so corrections are welcome. A `lang/<code>.po` file in the game folder or the user
@@ -303,8 +303,8 @@ The rules - sizes, names, the Vita's `.cralias` links, what the model loader rea
 The four pairs share one save, `data.dat`, as 2.2.0 keeps it; the port's earlier per-pair saves (`save1.dat` ...
 `save4.dat`) are folded into it once, the files kept. `resume.dat` holds the resume point.
 
-**Vita saves:** bring your Vita progress over. On the title screen open **Options > Game > Import Vita Saves**, choose
-the decrypted, exported save folder and confirm. Your current saves are backed up first, and no Python is needed. CR1
+**Vita and iOS saves:** bring your Vita or iPhone / iPad progress over. On the title screen open **Options > Game > Import Vita/iOS Saves**, choose
+the folder of your decrypted Vita saves or your iOS saves, and confirm. Your current saves are backed up first, and no Python is needed. CR1
 supports level 100. Details and an optional command-line converter: [docs/VITA_SAVES.md](docs/VITA_SAVES.md).
 
 ## Where things are stored

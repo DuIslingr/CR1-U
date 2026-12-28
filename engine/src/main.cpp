@@ -1377,7 +1377,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
     case vitaimport::Resumed::Partial:
         SDL_Log("vita import: an interrupted import can't be finished now, %zu of its files in place; its marker, stage and backup "
                 "kept: %s", resumed.placed, resumed.detail.c_str());
-        told = tr("An import of Vita saves was cut short and could only be partly finished: some saves are the imported "
+        told = tr("An import of Vita/iOS saves was cut short and could only be partly finished: some saves are the imported "
                   "ones, the others are still the ones from before. The game tries to finish it at the next start.");
         break;
     case vitaimport::Resumed::Failed:
@@ -1389,15 +1389,15 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         // or a new import from Options sets its marker aside - .vita-import-pending-<unique>.json, never looked at here again)
         SDL_Log("vita import: an import this game doesn't finish (the converter's) was cut short; how many of its files are in "
                 "place isn't known; left as it is: %s", resumed.detail.c_str());
-        told = tr("An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the "
+        told = tr("An import of Vita/iOS saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the "
                   "imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then "
-                  "delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options.");
+                  "delete .vita-import-pending.json from the save folder - or import the Vita/iOS saves again from Options.");
         break;
     case vitaimport::Resumed::Undone:
         SDL_Log("vita import: an interrupted import was taken back (%s): %s", resumed.restored ? "every file" : "NOT every file",
                 resumed.detail.c_str());
         told = resumed.restored ? resumed.detail
-                                : std::string(tr("The game's save couldn't be made from the Vita saves, and the files they replaced "
+                                : std::string(tr("The game's save couldn't be made from the Vita/iOS saves, and the files they replaced "
                                                  "couldn't all be put back: copies of them are in a vita-backup folder in the save folder."));
         break;
     case vitaimport::Resumed::None: break;

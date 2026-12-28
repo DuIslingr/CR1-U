@@ -1,5 +1,5 @@
 #pragma once
-// Native Vita save conversion, shared by the four ports. No game/renderer types
+// Native Vita (and iOS) save conversion, shared by the four ports. No game/renderer types
 // or subprocesses: prepare validates everything before install touches the
 // profile.
 #include <algorithm>
@@ -158,7 +158,10 @@ inline Bag add(Bag a, const Bag &b) {
         a[id] += n;
     return a;
 }
-inline std::vector<std::string> party(const Bytes &b, size_t base, int count, bool omega) {
+inline std::vector<std::string> party(const Bytes &b, size_t base, int count, bool omega, int active = 0) {
+    // (Omega's records 3 .. 9 at the start: the growth counts from max(20, that) - Dante's in scenario 0 starts at 32 -, as
+    // the port adds it back; 0 .. 2 are the active scenario's block)
+    static const int start[] = {3, 1, 5, 32, 1, 1, 1};
     std::vector<std::string> result;
     for (int c = 0; c < count; ++c) {
         const size_t p = base + size_t(c) * 0x4c;
@@ -174,7 +177,8 @@ inline std::vector<std::string> party(const Bytes &b, size_t base, int count, bo
         o << " 0 0 0 0";
         for (int i = 0; i < 4; ++i)
             o << ' ' << u16(b, p + 0x30 + size_t(i) * 2);
-        const int n = std::max(level - 20, 0);
+        const int from = omega ? std::max(20, start[(c < 3 ? 4 + active * 3 + c : c) - 3]) : 20;
+        const int n = std::max(level - from, 0);
         const int grow = omega ? n : n * (n + 1) / 2;
         const int64_t hp = int64_t(i32(b, p + 0xc)) - int64_t(grow) * 10; // (in 64 bits: a stored value near INT32_MIN can't overflow)
         if (hp < INT32_MIN || hp > INT32_MAX)
@@ -212,7 +216,7 @@ inline std::map<std::string, std::string> firstGames(const Bytes &b, bool omega)
             for (const auto &[id, n] : a)
                 if (id >= 201 && id <= 424)
                     gear[id] = n;
-    auto members = party(b, omega ? 0x4a4 : 0x320, omega ? 10 : 8, omega);
+    auto members = party(b, omega ? 0x4a4 : 0x320, omega ? 10 : 8, omega, active);
     if (omega)
         for (int k = 0; k < 3; ++k)
             members[size_t(4 + active * 3 + k)] = members[size_t(k)];
@@ -639,16 +643,8 @@ inline std::string base64(const std::string &s) {
     }
     return out;
 }
-inline std::string cr3Document(const Bytes &b) {
-    const size_t n = u32(b, 0);
-    if (!n || n > b.size() - 4)
-        throw Error("Invalid CR3 payload length.");
-    std::string s(reinterpret_cast<const char *>(b.data() + 4), n);
-    if (s.compare(0, 16, "^q7@#=0TmLx3MC5$") == 0) {
-        if (s.size() < 20 || u32(b, 20) != s.size() - 20)
-            throw Error("Invalid CR3 compressed length.");
-        s = inflate(s.substr(20));
-    }
+// CR3's JSON from its save's text (the iOS file's whole content, the Vita's payload)
+inline std::string cr3Text(const std::string &s) {
     if (s.size() % 2)
         throw Error("Invalid CR3 encoded length.");
     std::string d;
@@ -664,6 +660,18 @@ inline std::string cr3Document(const Bytes &b) {
     if (d[0] != '{')
         d = inflate(base64(d));
     return d;
+}
+inline std::string cr3Document(const Bytes &b) {
+    const size_t n = u32(b, 0);
+    if (!n || n > b.size() - 4)
+        throw Error("Invalid CR3 payload length.");
+    std::string s(reinterpret_cast<const char *>(b.data() + 4), n);
+    if (s.compare(0, 16, "^q7@#=0TmLx3MC5$") == 0) {
+        if (s.size() < 20 || u32(b, 20) != s.size() - 20)
+            throw Error("Invalid CR3 compressed length.");
+        s = inflate(s.substr(20));
+    }
+    return cr3Text(s);
 }
 inline void numbers(std::ostream &o, const Json &j) {
     for (const Json &v : j.array)
@@ -825,6 +833,48 @@ inline std::string thirdGame(const Json &d) {
     o << '\n';
     return o.str();
 }
+// The iOS apps keep the same saves in their Documents folder under other names. CR1's, Omega's and CR2's are the Vita's
+// records byte for byte: system.dat, data.dat (CR2: game.dat) - the manual save -, cont.dat - the suspend one. CR3's
+// data001.bin .. data003.bin are its slots 1 .. 3 (its title numbers them so): the Vita's text alone, no length before it
+inline std::string iosName(const std::string &game, int n) {
+    if (game == "cr3")
+        return "data00" + std::to_string(n) + ".bin";
+    return n == 0 ? "system.dat" : n == 2 ? "cont.dat" : game == "cr2" ? "game.dat" : "data.dat";
+}
+inline size_t recordSize(const std::string &game) { return game == "cr2" ? 0x910 : game == "omega" ? 0x1558 : 0xc24; }
+// `dir` holds the game's iOS saves (CR1's and Omega's data.dat share the name - the ports' own one too -: told by the size)
+inline bool iosSaves(const fs::path &dir, const std::string &game) {
+    std::error_code ec;
+    if (game == "cr3") {
+        for (int k = 1; k <= 3; ++k)
+            if (fs::is_regular_file(dir / iosName(game, k), ec))
+                return true;
+        return false;
+    }
+    const fs::path p = dir / iosName(game, 1);
+    if (!fs::is_regular_file(p, ec))
+        return false;
+    const auto size = fs::file_size(p, ec);
+    return !ec && size == recordSize(game);
+}
+// The folder of the game's iOS saves: the one chosen, its Documents, or a folder in it (the parent of several games', as
+// for the Vita's); empty if there is none
+inline fs::path iosFolder(const fs::path &chosen, const std::string &game) {
+    for (const fs::path &p : {chosen, chosen / "Documents"})
+        if (iosSaves(p, game))
+            return p;
+    fs::path found;
+    std::error_code ec;
+    for (fs::directory_iterator it(chosen, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
+        for (const fs::path &p : {it->path(), it->path() / "Documents"})
+            if (iosSaves(p, game)) {
+                if (!found.empty())
+                    throw Error("Several folders here hold iOS saves of this game: choose one of them.");
+                found = p;
+                break;
+            }
+    return found;
+}
 inline Plan prepare(const std::string &folder, const std::string &game) {
     const std::map<std::string, std::pair<std::string, int>> titles = {{"cr1", {"PCSG00497", 0}},
                                                                        {"omega", {"PCSG00499", 10}},
@@ -836,28 +886,44 @@ inline Plan prepare(const std::string &folder, const std::string &game) {
     fs::path root = fs::u8path(folder);
     if (!fs::is_directory(root))
         throw Error("Choose an exported save folder.");
+    const fs::path chosen = root;
     if (fs::is_directory(root / entry->second.first))
         root /= entry->second.first;
+    bool ios = false;
     const int slot = entry->second.second;
     auto file = [&](int n) {
+        if (ios)
+            return root / iosName(game, n);
         auto o = text();
         o << "SAVEDATA" << std::setfill('0') << std::setw(4) << slot + n << ".bin";
         return root / o.str();
     };
+    std::error_code none;
+    bool vita = false;
+    for (int k = 1; k <= (game == "cr3" ? 3 : 1); ++k)
+        vita = vita || fs::exists(file(k), none);
+    if (!vita) {
+        const fs::path found = iosFolder(chosen, game);
+        if (found.empty() && (game == "cr3" || !fs::is_regular_file(chosen / iosName(game, 1), none)))
+            throw Error("No saves of this game here (Vita: " + file(1).filename().string() + ", iOS: " + iosName(game, 1) + ").");
+        root = found.empty() ? chosen : found; // (one of another size - another game's: told so below)
+        ios = true;
+    }
     Plan plan;
     if (game == "cr3") {
         for (int k = 1; k <= 3; ++k)
             if (fs::exists(file(k))) {
-                std::string doc = cr3Document(read(file(k)));
+                const Bytes b = read(file(k));
+                std::string doc = ios ? cr3Text(std::string(b.begin(), b.end())) : cr3Document(b);
                 Json parsed = JsonParser(doc).parse();
                 plan.files["save" + std::to_string(k) + ".txt"] = thirdGame(parsed);
-                plan.files["vita-slot" + std::to_string(k) + ".json"] = doc;
+                plan.files[(ios ? "ios-slot" : "vita-slot") + std::to_string(k) + ".json"] = doc;
                 ++plan.slots;
             }
     } else {
         const bool omega = game == "omega", second = game == "cr2";
         Bytes sys;
-        const size_t size = second ? 0x910 : omega ? 0x1558 : 0xc24;
+        const size_t size = recordSize(game);
         if (second) {
             sys = read(file(0));
             if (sys.size() != 0x98 && sys.size() != 0xb8)

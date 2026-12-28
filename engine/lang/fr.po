@@ -62,9 +62,9 @@ msgstr "{0} (à la place de l'anglais)"
 
 #: src/app/menus.cpp
 msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+"The Vita/iOS saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
 msgstr ""
-"Les sauvegardes Vita ont été copiées, mais la sauvegarde du jeu n'a pas pu être créée à partir d'elles. Votre sauvegarde précédente reste celle utilisée ; réessayez l'importation."
+"Les sauvegardes Vita/iOS ont été copiées, mais la sauvegarde du jeu n'a pas pu être créée à partir d'elles. Votre sauvegarde précédente reste celle utilisée ; réessayez l'importation."
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -123,8 +123,8 @@ msgstr ""
 "Afficher l'aide aux commandes et l'état à l'écran. Sinon, l'aide WASD est masquée ; F3 pour basculer."
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Importer sauv. Vita"
+msgid "Import Vita/iOS Saves"
+msgstr "Importer sauv. Vita/iOS"
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -132,9 +132,9 @@ msgstr "Parcourir"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr ""
-"Choisir l'export déchiffré des sauvegardes Vita. Les sauvegardes existantes seront mises de côté."
+"Choisir l'export déchiffré des sauvegardes Vita/iOS. Les sauvegardes existantes seront mises de côté."
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -571,21 +571,21 @@ msgstr "MetalFX est d'Apple : macOS uniquement"
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+"An import of Vita/iOS saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
-"Une importation de sauvegardes Vita a été interrompue et n'a pu être terminée qu'en partie : certaines sauvegardes sont celles importées, les autres sont toujours les anciennes. Le jeu tentera de la terminer au prochain démarrage."
+"Une importation de sauvegardes Vita/iOS a été interrompue et n'a pu être terminée qu'en partie : certaines sauvegardes sont celles importées, les autres sont toujours les anciennes. Le jeu tentera de la terminer au prochain démarrage."
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
+"An import of Vita/iOS saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita/iOS saves again from Options."
 msgstr ""
-"Une importation de sauvegardes Vita par le convertisseur (tools/import_vita_save.py) a été interrompue : certaines sauvegardes sont peut-être les importées, d'autres celles d'avant. Remettez les sauvegardes de son dossier de sauvegarde s'il en a créé un, puis supprimez .vita-import-pending.json du dossier de sauvegarde, ou importez de nouveau les sauvegardes Vita depuis les Options."
+"Une importation de sauvegardes Vita/iOS par le convertisseur (tools/import_vita_save.py) a été interrompue : certaines sauvegardes sont peut-être les importées, d'autres celles d'avant. Remettez les sauvegardes de son dossier de sauvegarde s'il en a créé un, puis supprimez .vita-import-pending.json du dossier de sauvegarde, ou importez de nouveau les sauvegardes Vita/iOS depuis les Options."
 
 #: src/main.cpp
 msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+"The game's save couldn't be made from the Vita/iOS saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
 msgstr ""
-"La sauvegarde du jeu n'a pas pu être créée à partir des sauvegardes Vita, et les fichiers remplacés n'ont pas tous pu être remis en place : leurs copies se trouvent dans le dossier vita-backup du dossier de sauvegarde."
+"La sauvegarde du jeu n'a pas pu être créée à partir des sauvegardes Vita/iOS, et les fichiers remplacés n'ont pas tous pu être remis en place : leurs copies se trouvent dans le dossier vita-backup du dossier de sauvegarde."
 
 #: src/main.cpp
 msgid ""

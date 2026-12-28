@@ -61,7 +61,7 @@ msgstr ""
 
 #: src/app/menus.cpp
 msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+"The Vita/iOS saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
 msgstr ""
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
@@ -119,7 +119,7 @@ msgid ""
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
+msgid "Import Vita/iOS Saves"
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -128,7 +128,7 @@ msgstr ""
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -546,17 +546,17 @@ msgstr ""
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+"An import of Vita/iOS saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
+"An import of Vita/iOS saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita/iOS saves again from Options."
 msgstr ""
 
 #: src/main.cpp
 msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+"The game's save couldn't be made from the Vita/iOS saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
 msgstr ""
 
 #: src/main.cpp

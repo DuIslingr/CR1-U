@@ -3,6 +3,7 @@
 import base64
 import importlib.util
 import json
+import os
 from pathlib import Path
 import struct
 import tempfile
@@ -323,6 +324,63 @@ class ImportTests(unittest.TestCase):
         self.assertIn("\ncr3geneuid 2\n", text)
         present = next(s for s in text.splitlines() if s.startswith("cr3present ")).split()
         self.assertEqual(present[5:7], ["483", "77"])
+
+    def ios_export(self, root):
+        """the four games' saves as the iOS apps keep them, a folder each; the same ones as a Vita export"""
+        def record(size, fields):
+            data = bytearray(size)
+            struct.pack_into("<H", data, 2, 0x3f6)
+            for offset, fmt, value in fields:
+                struct.pack_into("<" + fmt, data, offset, value)
+            struct.pack_into("<H", data, 0, vita.crc(data))
+            return bytes(data)
+        cr1 = [(0x320 + c * 0x4c + 0x48, "H", 100) for c in range(8)] + [(0xc14, "B", 1)]
+        # (record 2, the scenario in play's Dante - 6 -, starts at 32: 78 is 46 levels' growth)
+        omega = [(0x4a4 + c * 0x4c + 0x48, "H", 78 if c == 2 else 1) for c in range(10)] + [(0x1546, "B", 1), (0x4a4 + 2 * 0x4c + 0xc, "i", 480)]
+        system = record(0x98, [(0x8c, "i", 1)])
+        doc = {"flags": [5], "profile": {"teamLevel": 90}, "items": [], "genes": [], "characters": [], "gold": 1, "coin": 2,
+               "GP": 3, "geneStock": 4, "savedata": {"main_parties": [1, 2, 3, 4, 5], "field": {
+            "nDungeonNum": 9, "nAreaNum": 1, "nDungeonLevel": 1, "vPosition": [1, 2, 3], "qRotation": [0, 0, 0, 1],
+            "bChangeCharacterEnable": True, "bTabMenuEnable": True, "bEncountEnable": False}}}
+        files = {("CR1/Documents/data.dat", "PCSG00497/SAVEDATA0001.bin"): record(0xc24, cr1),
+                 ("CR1/Documents/cont.dat", "PCSG00497/SAVEDATA0002.bin"): record(0xc24, cr1 + [(4, "i", 40)]),
+                 ("Omega/data.dat", "PCSG00499/SAVEDATA0011.bin"): record(0x1558, omega),
+                 ("CR2/system.dat", "PCSG00498/SAVEDATA0020.bin"): system,
+                 ("CR2/game.dat", "PCSG00498/SAVEDATA0021.bin"): record(0x910, [(0x5f0, "i", 1)])}
+        for (ios, export), data in files.items():
+            for p in (root / "ios" / ios, root / "vita" / export):
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(data)
+                os.utime(p, (1000000000, 1000000000))
+        (root / "ios/CR3").mkdir()
+        (root / "ios/CR3/data002.bin").write_bytes(encoded(doc, compressed=False)[4:])
+        return root / "ios", root / "vita", doc
+
+    def test_ios_saves_convert_as_the_vitas(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ios, export, doc = self.ios_export(Path(folder))
+            for game in ("cr1", "omega", "cr2"):
+                got, want = vita.convert(ios, game)[0], vita.convert(export, game)[0]
+                self.assertEqual(json.loads(got.pop("vita-import.json"))["title"], "iOS")
+                want.pop("vita-import.json")
+                self.assertEqual(got, want, game)
+            self.assertIn("play 144000.0\n", vita.convert(ios, "cr1")[0]["resume.dat"])
+            dante = next(l for l in vita.convert(ios, "omega")[0]["save1.dat"].splitlines() if l.startswith("party 6 "))
+            self.assertEqual(dante.split()[17], "20")
+            got = vita.convert(ios, "cr3")[0]
+            self.assertEqual(sorted(got), ["ios-slot2.json", "save2.txt", "vita-import.json"])  # (data002.bin: slot 2)
+            self.assertEqual(json.loads(got["ios-slot2.json"]), doc)
+
+    def test_ios_saves_of_another_game_or_two_folders_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ios, _, _ = self.ios_export(Path(folder))
+            for source, game in ((ios / "Omega", "cr1"), (ios / "CR2", "cr3"), (ios / "CR3", "cr2")):
+                with self.assertRaises(vita.InvalidSave):
+                    vita.convert(source, game)
+            (ios / "CR2 older").mkdir()
+            (ios / "CR2 older/game.dat").write_bytes((ios / "CR2/game.dat").read_bytes())
+            with self.assertRaises(vita.InvalidSave):
+                vita.convert(ios, "cr2")
 
 
 if __name__ == "__main__":

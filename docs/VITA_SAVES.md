@@ -1,14 +1,14 @@
-# Importing Vita saves
+# Importing Vita and iOS saves
 
 Use the game's native **Options** screen from the title screen:
 
 | Game | Option |
 | --- | --- |
-| CR1 / Omega | Game → Import Vita Saves → Choose Folder |
-| CR2 | Import Vita Saves (below the volume bars) |
-| CR3 | Other → Vita Saves → Import |
+| CR1 / Omega | Game → Import Vita/iOS Saves → Choose Folder |
+| CR2 | Import Vita/iOS Saves (below the volume bars) |
+| CR3 | Other → Vita/iOS Saves → Import |
 
-Choose a **decrypted, exported** Vita save folder: either the game's `PCSG` folder
+For iOS saves see [below](#ios-saves). For the Vita, choose a **decrypted, exported** save folder: either the game's `PCSG` folder
 or the parent folder containing all four games. The game validates the saves and
 asks for confirmation with its own Yes/No controls. No is selected initially.
 Confirm to import, then acknowledge the result and load a slot from the title.
@@ -46,9 +46,31 @@ forced to the disk first (no fsync, as for every save - [STORAGE_SAFETY.md](STOR
 the marker or a staged file may be missing. Keep the `vita-backup-...` folder until you have checked the imported
 saves.
 
+## iOS saves
+
+The same option imports the saves of the iPhone / iPad games. Copy them out of the app's `Documents` folder (from a
+device backup, or with a file manager on a jailbroken device) and choose the folder they are in, or its parent:
+
+| Game | Files |
+| --- | --- |
+| CR1 | `data.dat` (3108 bytes), optional `cont.dat` suspend |
+| Omega | `data.dat` (5464 bytes), optional `cont.dat` suspend |
+| CR2 | `system.dat`, `game.dat`, optional `cont.dat` suspend |
+| CR3 | any of `data001.bin`…`data003.bin`: slots 1–3 |
+
+Keep the names as they are, and each game's files in a folder of their own: CR1's and Omega's `data.dat` share the
+name and are told apart by their size. The folder chosen is looked in first, then its `Documents` folder, then the
+folders directly inside it; if two of those hold saves of the same game, choose one of them instead. Vita saves in the
+chosen folder are taken before iOS ones. CR1's and Omega's `system.dat` (the original's settings) and CR3's `sys.bin`
+aren't needed.
+
+These are the Vita's save formats under other names, so what is imported, and where to, is the same as in the tables
+below. The iOS save's date isn't kept: the slot shows the time of the import. CR3's sidecars are named
+`ios-slotN.json`.
+
 ## Optional command-line converter
 
-`tools/import_vita_save.py` converts **decrypted, exported** Vita saves for CR1,
+`tools/import_vita_save.py` converts **decrypted, exported** Vita saves, or iOS ones, for CR1,
 Omega, CR2 and CR3 to the ports' own save formats. It requires Python 3.9 or newer,
 with no extra packages. Game dumps and encrypted system backups are not save exports.
 

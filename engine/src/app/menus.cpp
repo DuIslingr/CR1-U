@@ -205,7 +205,7 @@ bool foldVitaImport(App& app, const std::vector<std::string>& written) {
 // else the game was saved since (after a start that couldn't finish it): that save kept, the import taken back. "" done,
 // else what to tell the player (the import is taken back)
 std::string commitVitaImport(App& app, const std::vector<std::string>& files, bool savedSince) {
-    const char* undone = tr("The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again.");
+    const char* undone = tr("The Vita/iOS saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again.");
     bool saves = false; // (data.dat is made from save1 .. save4.dat, resume.dat)
     for (const std::string& name : files)
         saves = saves || name == "resume.dat" || (name.size() == 9 && name.compare(0, 4, "save") == 0 && name.compare(5, 4, ".dat") == 0);

@@ -62,9 +62,9 @@ msgstr "{0}（英語に上書き）"
 
 #: src/app/menus.cpp
 msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+"The Vita/iOS saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
 msgstr ""
-"Vitaのセーブデータはコピーされましたが、ゲームのセーブデータを作成できませんでした。以前のセーブデータがそのまま使われます。もう一度インポートしてください。"
+"Vita/iOSのセーブデータはコピーされましたが、ゲームのセーブデータを作成できませんでした。以前のセーブデータがそのまま使われます。もう一度インポートしてください。"
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -121,8 +121,8 @@ msgid ""
 msgstr "操作ヒントとステータス表示を出す。オフでWASDの説明を隠す。F3で切り替え"
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Vitaセーブ取り込み"
+msgid "Import Vita/iOS Saves"
+msgstr "Vita/iOSセーブ取り込み"
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -130,8 +130,8 @@ msgstr "フォルダを選択"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
-msgstr "復号済みのVitaセーブデータのフォルダを選択。既存のセーブはバックアップされます"
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr "復号済みのVita/iOSセーブデータのフォルダを選択。既存のセーブはバックアップされます"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -548,21 +548,21 @@ msgstr "MetalFXはApple製のためmacOS専用です"
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+"An import of Vita/iOS saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
-"Vitaのセーブの取り込みが中断され、一部しか完了できませんでした。一部のセーブは取り込んだものに、残りは以前のままになっています。次回の起動時に完了を試みます。"
+"Vita/iOSのセーブの取り込みが中断され、一部しか完了できませんでした。一部のセーブは取り込んだものに、残りは以前のままになっています。次回の起動時に完了を試みます。"
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
+"An import of Vita/iOS saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita/iOS saves again from Options."
 msgstr ""
-"変換ツール（tools/import_vita_save.py）によるVitaのセーブデータのインポートが途中で中断されました。インポートされたセーブデータと以前のセーブデータが混在している可能性があります。バックアップフォルダが作成されている場合はそこからセーブデータを戻し、セーブフォルダの .vita-import-pending.json を削除するか、オプションからVitaのセーブデータをもう一度インポートしてください。"
+"変換ツール（tools/import_vita_save.py）によるVita/iOSのセーブデータのインポートが途中で中断されました。インポートされたセーブデータと以前のセーブデータが混在している可能性があります。バックアップフォルダが作成されている場合はそこからセーブデータを戻し、セーブフォルダの .vita-import-pending.json を削除するか、オプションからVita/iOSのセーブデータをもう一度インポートしてください。"
 
 #: src/main.cpp
 msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+"The game's save couldn't be made from the Vita/iOS saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
 msgstr ""
-"Vitaのセーブデータからゲームのセーブを作成できず、置き換えたファイルもすべては元に戻せませんでした。コピーはセーブフォルダ内のvita-backupフォルダにあります。"
+"Vita/iOSのセーブデータからゲームのセーブを作成できず、置き換えたファイルもすべては元に戻せませんでした。コピーはセーブフォルダ内のvita-backupフォルダにあります。"
 
 #: src/main.cpp
 msgid ""

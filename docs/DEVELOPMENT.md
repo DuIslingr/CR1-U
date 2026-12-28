@@ -93,7 +93,7 @@ All four ports (CR1:U, CRO-U, CR2-U, CR3-U) find their copies the same way.
 | [`docs/HD_ASSETS.md`](HD_ASSETS.md) | HD textures and models in detail |
 | [`docs/FORMATS.md`](FORMATS.md) | the game's file formats and systems, as reverse-engineered |
 | [`docs/ANDROID.md`](ANDROID.md) | the Android release's APK and screen layout |
-| [`docs/VITA_SAVES.md`](VITA_SAVES.md) | importing Vita saves |
+| [`docs/VITA_SAVES.md`](VITA_SAVES.md) | importing Vita and iOS saves |
 | [`docs/REFERENCE_VIDEO_CHECKS.md`](REFERENCE_VIDEO_CHECKS.md) | what was checked against the reference recording |
 | [`docs/TRANSITION_AUDIT.md`](TRANSITION_AUDIT.md), [`LOAD_STATE.md`](LOAD_STATE.md), [`SESSION_UI.md`](SESSION_UI.md), [`STORAGE_SAFETY.md`](STORAGE_SAFETY.md) | audits: field transitions, save loading, the title and session UI, save write failures |
 | [`docs/INPUT_CANCEL.md`](INPUT_CANCEL.md), [`LIFECYCLE_TIMING.md`](LIFECYCLE_TIMING.md), [`SCENE_AUDIO.md`](SCENE_AUDIO.md), [`GRAPHICS_RECOVERY.md`](GRAPHICS_RECOVERY.md) | audits: interrupted input, suspended time, scene audio, OpenGL context loss |

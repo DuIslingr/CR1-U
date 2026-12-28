@@ -931,11 +931,11 @@ std::vector<OptRow> optionRows(App& app, int page) {
               [&app] { applyOrientation(app, app.lockOrientation); });
         onOff(tr("Control Hints"), &app.showHud, nullptr);
         rows.back().hint = tr("Show the control hints and status overlay. Off hides the WASD help; F3 is a shortcut.");
-        value(tr("Import Vita Saves"), tr("Choose Folder"), [&app](int dir) {
+        value(tr("Import Vita/iOS Saves"), tr("Choose Folder"), [&app](int dir) {
             if (dir == 0 && app.optionsFromTitle) app.saveImport.begin("cr1", app.window);
         });
         rows.back().enabled = app.optionsFromTitle;
-        rows.back().hint = app.optionsFromTitle ? tr("Choose your decrypted Vita save export. Existing saves will be backed up.")
+        rows.back().hint = app.optionsFromTitle ? tr("Choose your decrypted Vita/iOS save export. Existing saves will be backed up.")
                                                : tr("Import saves from the title screen's Options.");
 #ifdef SDL_PLATFORM_ANDROID // (no folder dialog there: the copies in the game folder's vita/ and android/, on or off)
         static constexpr bool addOnPick = false;
@@ -1585,7 +1585,7 @@ void drawOptions(App& app, float, float) {
         r.setOrigin(r.uiX());
         m.picture(12, 0, 220, 1);
         std::string message = app.saveImport.state == vitaimport::Session::Picking
-            ? "Choose the folder containing your decrypted Vita saves." : app.saveImport.message;
+            ? "Choose the folder containing your decrypted Vita/iOS saves." : app.saveImport.message;
         std::replace(message.begin(), message.end(), '\n', ' ');
         const auto lines = wrapText(m, message, 455, 13, 8);
         for (size_t l = 0; l < lines.size(); ++l) m.text(lines[l], 24, 235 + 16 * float(l), false, 1, 13);
@@ -1593,7 +1593,7 @@ void drawOptions(App& app, float, float) {
             m.plate(336, 104, 0, 0, app.saveImport.focus == 0, 1, false);
             m.plate(336, 160, 1, 1, app.saveImport.focus == 1, 1, false);
         } else if (app.saveImport.state == vitaimport::Session::Result) {
-            m.plate(336, 104, -1, -1, true, 1, false, "OK");
+            m.plate(336, 160, 0, -1, true, 1, false, "OK"); // (Yes' tick, in No's place by the board)
         }
     }
     const int ask = app.resetAsk ? app.resetAsk : app.optionsSlide.ask;
@@ -1898,7 +1898,7 @@ void optionsClick(App& app, float px, float py) {
     menuPointFit(app, lx, ly, mx, my);
     if (app.saveImport.active()) {
         if (app.saveImport.state == vitaimport::Session::Result) {
-            if (mx >= 336 && mx < 472 && my >= 104 && my < 144) saveImportAnswer(app, false);
+            if (mx >= 336 && mx < 472 && my >= 160 && my < 200) saveImportAnswer(app, false);
         } else if (app.saveImport.state == vitaimport::Session::Confirm && mx >= 336 && mx < 472) {
             if (my >= 104 && my < 144) saveImportAnswer(app, true);
             else if (my >= 160 && my < 200) saveImportAnswer(app, false);

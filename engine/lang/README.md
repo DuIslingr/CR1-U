@@ -4,7 +4,7 @@ The game's text (its menus, messages, the story) comes from the game's own data,
 release has. These catalogs translate only what the port adds:
 - its Options rows, values and help lines;
 - the first start's setup dialogs;
-- the Vita save import.
+- the Vita / iOS save import.
 
 Options > Game > Menu Language picks the language. Auto follows the game's text language. A first start,
 before any setting exists, uses the system's language.

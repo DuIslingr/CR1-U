@@ -62,9 +62,9 @@ msgstr "{0} (영어 위에 패치)"
 
 #: src/app/menus.cpp
 msgid ""
-"The Vita saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
+"The Vita/iOS saves were copied, but the game's save couldn't be made from them. Your earlier save is still the one used; try the import again."
 msgstr ""
-"Vita 세이브 파일은 복사되었지만 게임 세이브를 만들 수 없었습니다. 이전 세이브가 계속 사용됩니다. 가져오기를 다시 시도하세요."
+"Vita/iOS 세이브 파일은 복사되었지만 게임 세이브를 만들 수 없었습니다. 이전 세이브가 계속 사용됩니다. 가져오기를 다시 시도하세요."
 
 #: src/app/menus.cpp src/app/scene_fx.cpp
 msgid "Quit the game?"
@@ -121,8 +121,8 @@ msgid ""
 msgstr "조작 힌트와 상태 표시를 보여 줍니다. 끄면 WASD 도움말이 숨겨집니다. F3로 전환"
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Vita 세이브 가져오기"
+msgid "Import Vita/iOS Saves"
+msgstr "Vita/iOS 세이브 가져오기"
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -130,8 +130,8 @@ msgstr "폴더 선택"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
-msgstr "복호화된 Vita 세이브 데이터 폴더를 선택하세요. 기존 세이브는 백업됩니다."
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr "복호화된 Vita/iOS 세이브 데이터 폴더를 선택하세요. 기존 세이브는 백업됩니다."
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -550,21 +550,21 @@ msgstr "MetalFX는 Apple 기술이라 macOS 전용입니다"
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+"An import of Vita/iOS saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
-"Vita 세이브 가져오기가 중단되어 일부만 완료되었습니다. 일부 세이브는 가져온 것이고, 나머지는 이전 세이브 그대로입니다. 다음 실행 시 완료를 다시 시도합니다."
+"Vita/iOS 세이브 가져오기가 중단되어 일부만 완료되었습니다. 일부 세이브는 가져온 것이고, 나머지는 이전 세이브 그대로입니다. 다음 실행 시 완료를 다시 시도합니다."
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita saves again from Options."
+"An import of Vita/iOS saves by the converter (tools/import_vita_save.py) was cut short: some saves may be the imported ones, others the ones from before. Put back the saves from its backup folder if it made one, then delete .vita-import-pending.json from the save folder - or import the Vita/iOS saves again from Options."
 msgstr ""
-"변환 도구(tools/import_vita_save.py)로 진행하던 Vita 세이브 가져오기가 중단되었습니다. 일부 세이브는 가져온 것이고 나머지는 이전 것일 수 있습니다. 백업 폴더가 만들어졌다면 그 안의 세이브를 되돌려 놓은 뒤, 세이브 폴더에서 .vita-import-pending.json 을 삭제하거나, 옵션에서 Vita 세이브를 다시 가져오세요."
+"변환 도구(tools/import_vita_save.py)로 진행하던 Vita/iOS 세이브 가져오기가 중단되었습니다. 일부 세이브는 가져온 것이고 나머지는 이전 것일 수 있습니다. 백업 폴더가 만들어졌다면 그 안의 세이브를 되돌려 놓은 뒤, 세이브 폴더에서 .vita-import-pending.json 을 삭제하거나, 옵션에서 Vita/iOS 세이브를 다시 가져오세요."
 
 #: src/main.cpp
 msgid ""
-"The game's save couldn't be made from the Vita saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
+"The game's save couldn't be made from the Vita/iOS saves, and the files they replaced couldn't all be put back: copies of them are in a vita-backup folder in the save folder."
 msgstr ""
-"Vita 세이브로 게임 세이브를 만들 수 없었고, 교체된 파일을 모두 되돌리지 못했습니다. 그 사본은 세이브 폴더의 vita-backup 폴더에 있습니다."
+"Vita/iOS 세이브로 게임 세이브를 만들 수 없었고, 교체된 파일을 모두 되돌리지 못했습니다. 그 사본은 세이브 폴더의 vita-backup 폴더에 있습니다."
 
 #: src/main.cpp
 msgid ""
