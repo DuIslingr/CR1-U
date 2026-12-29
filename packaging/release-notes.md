@@ -1,27 +1,20 @@
-# CR1-U v0.8.1
+# CR1-U v0.8.2
 
-Animation and battle fixes from players' reports. Everything in the v0.7.0 to v0.8.0 notes still applies.
+Saves from the iPhone / iPad game, save import on Android, and easier-to-read Options. Everything in the
+v0.7.0 to v0.8.1 notes still applies.
 
 ## What's new
 
-- **Animations:** limbs, heads, hands and wings no longer twitch or flick round for a moment between
-  frames, for every character and monster (the Manta's wing, Escher's victory pose). This only showed on
-  screens drawing faster than the game's 20 frames a second
-  ([#24](https://github.com/DuIslingr/CR1-U/issues/24), [#27](https://github.com/DuIslingr/CR1-U/issues/27)).
-- **The Break badge:** when the Break changes sides, its label pops in as "Player" / "Enemy" instead of a
-  piece of the item icons ([#25](https://github.com/DuIslingr/CR1-U/issues/25)).
-- **Setup on Windows:** a setup no longer fails when another program (an antivirus scan, the search
-  indexer, a backup) holds a just-copied file open for a moment. It waits briefly, and if it still can't
-  go on, `chaosrings.log` says why.
-
-All three were this port's own bugs; the original game has none of them.
-
-**Every fix:** [docs/FIXES_0.8.1.md](https://github.com/DuIslingr/CR1-U/blob/platforms/docs/FIXES_0.8.1.md).
-
-### Thanks
-
-[2playerwins](https://github.com/2playerwins) and [Ayreos](https://github.com/Ayreos) for the reports and
-videos (#24, #25, #27).
+- **Saves from the iPhone / iPad game:** **Options > Game > Import Vita/iOS Saves** now takes the iOS game's own
+  save files (`data.dat`, `cont.dat`) as well as the Vita's. Your current saves are backed up first.
+  [docs/VITA_SAVES.md](https://github.com/DuIslingr/CR1-U/blob/platforms/docs/VITA_SAVES.md#ios-saves) says which
+  files to copy.
+- **Importing saves on Android:** Android can't pick a folder here, so the import now asks for a `.zip`, `.7z`
+  or `.rar` of your save folder (the button says *Choose Archive*). The Android
+  file picker hasn't been tried on a real phone yet; reports are welcome.
+- **Options are easier to read:** the highlighted value is light instead of dark on dark, disabled rows no longer
+  fade into the background, and the row labels' white outline is softer.
+- **The import's result box:** its OK button has its tick and sits by the box.
 
 ### Known gap
 
