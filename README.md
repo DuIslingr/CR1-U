@@ -172,13 +172,10 @@ option back.
 
 Notes on the upscalers:
 
-- **FSR 4** (Linux and Windows, AMD RX 6000 series or later) needs AMD's own files in the `fsr4/` folder of the game
-  folder; AMD's licence doesn't let the port include them: `amd_fidelityfx_loader_vk.dll` and
-  `amd_fidelityfx_upscaler_vk.dll` from AMD's
-  [FSR SDK 2.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0)
-  (`Kits/FidelityFX/signedbin/`), and `amdvkffx64.dll` from AMD's Windows driver package. Its `README.txt` says where
-  each comes from. On Linux they run natively through [ffx-vk-linux](https://github.com/DuIslingr/ffx-vk-linux)
-  (`libffx_vk_linux.so`, in the same folder), no Wine. Without them you have FSR 3.1.
+- **FSR 4** (AMD RX 6000 series or later) comes with the Linux and Windows downloads, in the `fsr4/` folder: AMD's own
+  files from its [FSR SDK 2.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0), and on Linux [ffx-vk-linux](https://github.com/DuIslingr/ffx-vk-linux),
+  which runs them natively, no Wine. `amdvkffx64.dll` from AMD's Windows driver package can go there too; its
+  `README.txt` says when.
 - **DLSS** isn't in the downloads: NVIDIA's library is proprietary and can't ship with GPL code. You can build it in for
   your own use ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
 - **MetalFX** (macOS 13+) is built but hasn't been tried on a real Mac yet.

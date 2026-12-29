@@ -10,7 +10,7 @@ licences, kept beside them in `engine/third_party/`:
 | `libatrac9/` | LibAtrac9 by Alex Barney, commit efca2e3 (the Vita release's ATRAC9 voices and music) | MIT (`LICENSE`) |
 | `hevag/` | The HE-VAG prediction filter table from vgmstream (the Vita's sound effects) | ISC (`COPYING`) |
 | `fidelityfx/` | AMD FSR SDK 2.4.0's FSR 3.1.6 GPU passes (SDK 1.1.4's GLSL core) | MIT (`LICENSE.txt`) |
-| `ffx/` | AMD FSR SDK 2.4.0's FSR API headers: the interface of AMD's Vulkan DLLs (FSR 4; the DLLs aren't here) | MIT (each file's header) |
+| `ffx/` | AMD FSR SDK 2.4.0's FSR API headers: the interface of AMD's Vulkan DLLs (FSR 4; the DLLs: below) | MIT (each file's header) |
 | `stb/` | stb_truetype and stb_vorbis 1.22 (commit 1ee679c; the Android release's Ogg Vorbis music) by Sean Barrett | MIT / public domain (in the files) |
 | `cgltf/` | cgltf 1.13 by Johannes Kuhlmann - reads the HD models (glTF 2.0) | MIT (in the file) |
 | `stb/stb_image.h`, `stb/stb_image_write.h` | stb_image 2.30 (PNG and JPEG only) and stb_image_write 1.16 by Sean Barrett - the HD models' pictures, read and written (`gltf_libs.c` builds them with cgltf) | public domain / MIT (in the files) |
@@ -53,3 +53,13 @@ without it.
 
 No game data is included or distributed: *Chaos Rings* and its assets are the property of
 Square Enix and Media.Vision. The port loads them at runtime from a copy you own.
+
+## FSR 4 in the downloads
+
+The Linux and Windows downloads carry these in `fsr4/`, put there by `packaging/fsr4.sh` and loaded at run
+time only. They aren't in this repository.
+
+| File | What | Licence |
+|---|---|---|
+| `amd_fidelityfx_loader_vk.dll`, `amd_fidelityfx_upscaler_vk.dll` | AMD FSR SDK 2.4.0's Vulkan DLLs, unmodified. Copyright (C) Advanced Micro Devices, Inc. AMD publishes them without source | MIT (the SDK's `docs/license.md` lists both; `AMD-FSR-SDK-LICENSE.md` beside them) |
+| `libffx_vk_linux.so` (Linux) | [ffx-vk-linux](https://github.com/DuIslingr/ffx-vk-linux), which maps those DLLs, with SPIRV-Tools linked in | MIT (`ffx-vk-linux-LICENSE.txt`); SPIRV-Tools Apache-2.0 (`SPIRV-Tools-LICENSE.txt`) |

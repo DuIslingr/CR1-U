@@ -84,6 +84,13 @@ jobs:
       - name: Native Vita importer tests
         run: ctest --test-dir build --output-on-failure
 
+      # (AMD's FSR 4 DLLs, MIT, and on Linux ffx-vk-linux, which maps them: in the download's fsr4/)
+      - name: FSR 4's files
+        if: runner.os != 'macOS' && !matrix.dlss
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y libssl-dev libdrm-dev; bash packaging/fsr4.sh linux fsr4-files
+          else bash packaging/fsr4.sh windows fsr4-files; fi
       - name: Package (Linux)
         if: runner.os == 'Linux' && !matrix.dlss
         run: |
@@ -101,6 +108,7 @@ jobs:
           echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy" | sha256sum -c -
           chmod +x linuxdeploy
           mkdir -p AppDir && cp recomplauncher.json AppDir/  # (RecompLauncher reads it at the AppImage's root)
+          mkdir -p AppDir/usr/bin/fsr4 && cp fsr4-files/* AppDir/usr/bin/fsr4/  # (the game looks beside the program too)
           ./linuxdeploy --appdir AppDir -e build/chaosrings -d packaging/linux/chaosrings.desktop -i packaging/linux/chaosrings.png --exclude-library "libvulkan.so*" --output appimage  # (the loader: the system's, with its drivers)
           # (an AppImage runs on the oldest supported LTS too: nothing in it may need a newer glibc than 22.04's 2.35)
           need=$(find AppDir/usr -type f \( -name '*.so*' -o -path '*/bin/*' \) -exec objdump -T {} + 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
@@ -152,6 +160,7 @@ jobs:
           cp docs/VITA_SAVES.md dist/docs/
           n="${{ github.event.repository.name }}"
           cp -R packaging/folders/. dist/  # (the game folder's ios/, android/, vita/, textures/, font/: each with what goes in it)
+          if [ -d fsr4-files ]; then cp fsr4-files/* dist/fsr4/; fi  # (Linux, Windows)
           cp recomplauncher.json dist/  # (RecompLauncher's setup: at the top of every zip and tarball, beside the program)
           case "$RUNNER_OS" in
             Linux) mv dist/*.AppImage "upload/$n-x86_64.AppImage"; tar -czf "upload/$n-linux-x86_64.tar.gz" -C dist . ;;
@@ -247,7 +256,7 @@ jobs:
         run: |
           xcodebuild -version
           echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
-          ver=0.8.2
+          ver=0.8.3
           case "$GITHUB_REF_NAME" in v[0-9]*) ver="${GITHUB_REF_NAME#v}" ;; esac
           cmake -S engine -B build -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON -DCMAKE_DISABLE_FIND_PACKAGE_Freetype=ON "-DCR_MOLTENVK=$RUNNER_TEMP/MoltenVK" "-DCR_VERSION=$ver"

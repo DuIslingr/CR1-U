@@ -1,12 +1,12 @@
 #pragma once
 // AMD FSR 4 (FSR Upscaling 4.1.2 - AMD's FSR SDK 2.4) through AMD's FSR API: AMD's Vulkan DLLs
-// (amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll from the SDK, and the Windows
-// driver's amdvkffx64.dll, which holds FSR 4 itself), put by the player in fsr4/ in the game
-// folder - never shipped: AMD's licence allows them in binary form under its own terms. Windows
+// (amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll from the SDK, and optionally the
+// Windows driver's amdvkffx64.dll, whose FSR 4 is then used), in fsr4/ in the game folder or
+// beside the program: the Linux and Windows downloads carry them (packaging/fsr4.sh; MIT). Windows
 // loads them as they are; Linux through ffx-vk-linux (libffx_vk_linux.so beside them - MIT,
 // github.com/DuIslingr/ffx-vk-linux), which maps them natively. Without the files, on other
-// systems or GPUs, or where AMD's SDK offers only FSR 3.1 (no driver DLL), problem() says why and
-// FSR 3.1 from source stays the game's.
+// systems or GPUs, or where AMD's SDK offers only FSR 3.1 (an older ffx-vk-linux without the
+// driver DLL), problem() says why and FSR 3.1 from source stays the game's.
 
 #include <vulkan/vulkan.h>
 
@@ -65,7 +65,7 @@ private:
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkPhysicalDevice gpu_ = VK_NULL_HANDLE;
-    std::string dir_, problem_ = "FSR 4's files aren't in fsr4/ (AMD's SDK DLLs, the driver's amdvkffx64.dll)", version_;
+    std::string dir_, problem_ = "FSR 4's files aren't in fsr4/ (AMD's SDK DLLs; on Linux ffx-vk-linux)", version_;
     bool wanted_ = false;
     void* lib_ = nullptr;     // SDL_SharedObject*
     void* fn_ = nullptr;      // the API's five entry points (ffxFunctions*)
@@ -79,6 +79,14 @@ private:
     VkPhysicalDeviceVulkan11Features f11_{};
     VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR derivatives_{};
     VkPhysicalDeviceCoherentMemoryFeaturesAMD coherent_{};
+    VkPhysicalDeviceCooperativeMatrixFeaturesKHR coopMatrix_{}; // (FSR 4's ML passes: matrix cores, float8 on RDNA 4)
+#ifdef VK_EXT_shader_float8
+    VkPhysicalDeviceShaderFloat8FeaturesEXT float8_{};
+#endif
+#ifdef VK_EXT_cooperative_matrix_maintenance1
+    VkPhysicalDeviceCooperativeMatrixMaintenance1FeaturesEXT coopMaintenance_{};
+#endif
+    bool coopConversions_ = false; // (the device has maintenance1's matrix conversions on)
 };
 
 } // namespace cr

@@ -124,16 +124,14 @@ game. CI builds and links it on Linux and Windows to prove it, but never uploads
 is proprietary and the port is GPL, so a DLSS build is for your own use (THIRD_PARTY.md).
 
 FSR 4 (Linux and Windows, an AMD GPU of the RX 6000 series or later): AMD's machine-learning
-upscaler, FSR Upscaling 4.1.2, is an Upscaler choice too (`--upscaler fsr4`) once its files are in
-`fsr4/` in the game folder. AMD ships it for Vulkan only as its own signed Windows DLLs, whose
-licence allows them to be passed on in that form under AMD's terms alone, so they aren't included:
+upscaler, FSR Upscaling 4.1.2, is an Upscaler choice too (`--upscaler fsr4`). Its files are in `fsr4/`,
+which the Linux and Windows downloads carry (`packaging/fsr4.sh` fetches them for a build of your own):
 `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_upscaler_vk.dll` from AMD's
-[FSR SDK 2.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0)
-(`Kits/FidelityFX/signedbin/`), `amdvkffx64.dll` - FSR 4 itself - from AMD Software: Adrenalin
-Edition 26.10.1 or later (the Windows driver package), and on Linux `libffx_vk_linux.so` from
-[ffx-vk-linux](https://github.com/DuIslingr/ffx-vk-linux) (MIT), which maps AMD's DLLs natively, no
-Wine. The game's log says which FSR AMD's SDK picked; without the driver DLL it offers only FSR 3.1
-and the game says so. `CR_FSR4_DIR` points at the files elsewhere.
+[FSR SDK 2.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0) (MIT),
+and on Linux `libffx_vk_linux.so` from [ffx-vk-linux](https://github.com/DuIslingr/ffx-vk-linux) (MIT), which maps
+AMD's DLLs natively, no Wine, and fixes the RX 9000 series' cooperative-matrix shaders (the game turns
+their device features on). `amdvkffx64.dll`, from AMD Software: Adrenalin Edition 26.10.1 or later (the
+Windows driver package), is optional: its FSR 4 is used when it is there. The game's log says which FSR AMD's SDK picked. `CR_FSR4_DIR` points at the files elsewhere.
 
 ## Tools
 
