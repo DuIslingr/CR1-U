@@ -12,6 +12,9 @@ For iOS saves see [below](#ios-saves). For the Vita, choose a **decrypted, expor
 or the parent folder containing all four games. The game validates the saves and
 asks for confirmation with its own Yes/No controls. No is selected initially.
 Confirm to import, then acknowledge the result and load a slot from the title.
+On Android, which has no folder picker, CR1 asks for an archive instead
+(**Choose Archive**): pack the exported folder as a `.zip`, `.7z` or `.rar` and
+pick that. Only its `SAVEDATA####.bin` files (or [iOS saves](#ios-saves)) are read, wherever they are in the archive.
 No Python installation or separate tool is needed.
 
 Existing files that the import replaces are copied to a new `vita-backup-...`

@@ -121,8 +121,13 @@ msgid ""
 msgstr "操作ヒントとステータス表示を出す。オフでWASDの説明を隠す。F3で切り替え"
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita/iOS Saves"
-msgstr "Vita/iOSセーブ取り込み"
+msgid "Choose Archive"
+msgstr "アーカイブを選択"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr "復号済みのVita/iOSセーブデータのフォルダを.zip、.7z、.rarにまとめたものを選択。既存のセーブはバックアップされます"
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -132,6 +137,10 @@ msgstr "フォルダを選択"
 msgid ""
 "Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr "復号済みのVita/iOSセーブデータのフォルダを選択。既存のセーブはバックアップされます"
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita/iOS Saves"
+msgstr "Vita/iOSセーブ取り込み"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -1157,6 +1166,10 @@ msgstr "今すぐ取り込みますか？"
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
 msgstr "取り込みに失敗しました：{0}"
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
+msgstr "ファイル選択画面を開けません：{0}"
 
 #: src/platform/vita_import_ui.hpp
 msgid "Cannot open the folder picker: {0}"

@@ -121,8 +121,14 @@ msgid ""
 msgstr "조작 힌트와 상태 표시를 보여 줍니다. 끄면 WASD 도움말이 숨겨집니다. F3로 전환"
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita/iOS Saves"
-msgstr "Vita/iOS 세이브 가져오기"
+msgid "Choose Archive"
+msgstr "압축 파일 선택"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr ""
+"복호화된 Vita/iOS 세이브 데이터 폴더를 .zip, .7z 또는 .rar로 압축한 파일을 선택하세요. 기존 세이브는 백업됩니다."
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -132,6 +138,10 @@ msgstr "폴더 선택"
 msgid ""
 "Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr "복호화된 Vita/iOS 세이브 데이터 폴더를 선택하세요. 기존 세이브는 백업됩니다."
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita/iOS Saves"
+msgstr "Vita/iOS 세이브 가져오기"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -1160,6 +1170,10 @@ msgstr "지금 가져올까요?"
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
 msgstr "가져오기 실패: {0}"
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
+msgstr "파일 선택 창을 열 수 없습니다: {0}"
 
 #: src/platform/vita_import_ui.hpp
 msgid "Cannot open the folder picker: {0}"

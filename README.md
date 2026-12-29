@@ -126,7 +126,7 @@ option back.
 | Environment Effects | On / Off (the original's) |
 | Lock Screen Orientation | On / Off (the original's) |
 | Control Hints | On / Off - the key help and status overlay (also F3) |
-| Import Vita/iOS Saves | Choose Folder - on the title screen's Options only, see [Saves](#saves) |
+| Import Vita/iOS Saves | Choose Folder (Android: Choose Archive) - on the title screen's Options only, see [Saves](#saves) |
 | Vita Assets / Android Assets | the add-on copy in use - its folder's name: one found in `vita/` / `android/`, or one Enter picks (on Android there is no folder dialog: the game folder's `vita/` / `android/`) - or Off (Left / Right turns it on or off, from the next start) |
 | Field Speed / Battle Speed | Off, 2x, 3x, 4x, 5x - see [Gameplay options](#gameplay-options) |
 | Swap ○ and × | Off (○ confirms, as on the Vita) / On |
@@ -304,7 +304,8 @@ The four pairs share one save, `data.dat`, as 2.2.0 keeps it; the port's earlier
 `save4.dat`) are folded into it once, the files kept. `resume.dat` holds the resume point.
 
 **Vita and iOS saves:** bring your Vita or iPhone / iPad progress over. On the title screen open **Options > Game > Import Vita/iOS Saves**, choose
-the folder of your decrypted Vita saves or your iOS saves, and confirm. Your current saves are backed up first, and no Python is needed. CR1
+the folder of your decrypted Vita saves or your iOS saves, and confirm. On Android, which can't pick folders, choose a
+`.zip`, `.7z` or `.rar` of that folder instead. Your current saves are backed up first, and no Python is needed. CR1
 supports level 100. Details and an optional command-line converter: [docs/VITA_SAVES.md](docs/VITA_SAVES.md).
 
 ## Where things are stored

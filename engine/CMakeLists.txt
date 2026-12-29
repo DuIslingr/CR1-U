@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(ChaosRings LANGUAGES C CXX)
 # (the iOS bundle's version - numbers alone, as Apple asks: CI passes the tag's)
-set(CR_VERSION "0.8.1" CACHE STRING "The app's version (x.y.z)")
+set(CR_VERSION "0.8.2" CACHE STRING "The app's version (x.y.z)")
 if(WIN32)
     enable_language(RC) # (the .exe's icon: cmake/app-icon.cmake)
 endif()
@@ -209,6 +209,7 @@ set(GAME_SOURCES
     src/app/explore.cpp
     src/platform/paths.cpp
     src/platform/setup.cpp
+    src/platform/vita_import_archive.cpp
     src/gfx/gl.cpp
     src/gfx/renderer.cpp
     src/gfx/gl_device.cpp
@@ -464,8 +465,12 @@ if(NOT ANDROID AND NOT IOS)
     add_executable(font-outline-tests tools/font_outline_test.cpp)
     target_include_directories(font-outline-tests PRIVATE src)
     add_test(NAME font-outline COMMAND font-outline-tests)
-    add_executable(vita-import-tests tools/vita_import_test.cpp)
+    add_executable(vita-import-tests tools/vita_import_test.cpp src/platform/vita_import_archive.cpp)
     target_link_libraries(vita-import-tests PRIVATE crcore SDL3::SDL3)
+    if(LibArchive_FOUND) # (an export's archive: Android's import, here its unpacking checked)
+        target_link_libraries(vita-import-tests PRIVATE LibArchive::LibArchive)
+        target_compile_definitions(vita-import-tests PRIVATE CR_HAVE_LIBARCHIVE=1)
+    endif()
     add_test(NAME vita-import COMMAND vita-import-tests)
     # (setup.cpp: the game's own; the trilogy's shared vita/PCSG00457/ - the other ports' parts kept)
     add_executable(vita-shared-tests tools/vita_shared_test.cpp src/platform/setup.cpp src/platform/paths.cpp)

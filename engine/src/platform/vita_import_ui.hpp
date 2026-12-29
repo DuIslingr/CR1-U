@@ -1,5 +1,6 @@
 #pragma once
 #include "platform/vita_import.hpp"
+#include "platform/vita_import_archive.hpp"
 #include "platform/dialogs.hpp"
 #include "platform/ui_text.hpp"
 #include <SDL3/SDL.h>
@@ -20,6 +21,7 @@ struct Session {
     std::shared_ptr<Choice> choice;
     Plan plan;
     std::string game, message;
+    std::string scratch; // (the profile's folder: an archive picked is unpacked under it)
     bool succeeded = false;
     int focus = 1;
     // (the game's step once the files are in place - CR1: data.dat made from them -, and the files it looks at: install's)
@@ -30,11 +32,11 @@ struct Session {
         choice.reset();
         state = Idle;
     }
-    void prepareFolder(const std::string &path) {
+    template <class Make> void prepareFrom(Make make) {
         succeeded = false;
         focus = 1;
         try {
-            plan = prepare(path, game);
+            plan = make();
             message = uitext::trf("Found {0} save slot(s).", {std::to_string(plan.slots)}) + "\n" + uitext::tr("Existing saves will be backed up.") + "\n";
             if (!plan.warnings.empty())
                 message += uitext::tr("Invalid suspend skipped.") + std::string(" ");
@@ -46,32 +48,52 @@ struct Session {
             focus = 0;
         }
     }
-    void begin(const std::string &which, SDL_Window *window) {
+    void prepareFolder(const std::string &path) {
+        prepareFrom([&] { return prepare(path, game); });
+    }
+    // (an archive of the export - Android's pick: a file, or a content:// URI -, unpacked in a folder of
+    // its own under `scratch`, gone after)
+    void prepareArchivePick(const std::string &path) {
+        prepareFrom([&] { return prepareArchive(path, scratch, game); });
+    }
+    // `profile`: the profile's folder (an archive's saves unpacked under it). Android's SDL has no folder
+    // picker: there the export's folder is picked packed as a .zip, .7z or .rar
+    void begin(const std::string &which, SDL_Window *window, const std::string &profile = std::string()) {
         if (active())
             return;
         game = which;
+        scratch = profile;
         plan = Plan();
         message.clear();
         succeeded = false;
         focus = 1;
         if (const char *test = SDL_getenv("CR_TEST_VITA_IMPORT")) {
-            prepareFolder(test);
+            std::error_code ec;
+            if (fs::is_regular_file(fs::u8path(test), ec))
+                prepareArchivePick(test);
+            else
+                prepareFolder(test);
             return;
         }
         choice = std::make_shared<Choice>();
         state = Picking;
         auto *holder = new std::shared_ptr<Choice>(choice);
-        crShowOpenFolderDialog(
-            [](void *data, const char *const *list, int) {
-                std::unique_ptr<std::shared_ptr<Choice>> keep(static_cast<std::shared_ptr<Choice> *>(data));
-                std::lock_guard<std::mutex> lock((*keep)->mutex);
-                if (!list)
-                    (*keep)->error = SDL_GetError();
-                else if (list[0])
-                    (*keep)->path = list[0];
-                (*keep)->ready = true;
-            },
-            holder, window, nullptr, false);
+        const SDL_DialogFileCallback picked = [](void *data, const char *const *list, int) {
+            std::unique_ptr<std::shared_ptr<Choice>> keep(static_cast<std::shared_ptr<Choice> *>(data));
+            std::lock_guard<std::mutex> lock((*keep)->mutex);
+            if (!list)
+                (*keep)->error = SDL_GetError();
+            else if (list[0])
+                (*keep)->path = list[0];
+            (*keep)->ready = true;
+        };
+#ifdef SDL_PLATFORM_ANDROID
+        // (SDL keeps the filters until it answers: static)
+        static const SDL_DialogFileFilter kArchives[] = {{".zip, .7z, .rar", "zip;7z;rar"}, {"*", "*"}};
+        crShowOpenFileDialog(picked, holder, window, kArchives, 2, nullptr, false);
+#else
+        crShowOpenFolderDialog(picked, holder, window, nullptr, false);
+#endif
     }
     void poll() {
         if (state != Picking || !choice)
@@ -87,12 +109,20 @@ struct Session {
         choice.reset();
         if (!error.empty()) {
             state = Result;
+#ifdef SDL_PLATFORM_ANDROID
+            message = uitext::trf("Cannot open the file picker: {0}", {error});
+#else
             message = uitext::trf("Cannot open the folder picker: {0}", {error});
+#endif
             focus = 0;
         } else if (path.empty())
             state = Idle;
         else
+#ifdef SDL_PLATFORM_ANDROID
+            prepareArchivePick(path);
+#else
             prepareFolder(path);
+#endif
     }
     void answer(bool yes, const std::string &profile) {
         if (state == Confirm) {

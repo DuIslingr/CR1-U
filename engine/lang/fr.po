@@ -123,8 +123,14 @@ msgstr ""
 "Afficher l'aide aux commandes et l'état à l'écran. Sinon, l'aide WASD est masquée ; F3 pour basculer."
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita/iOS Saves"
-msgstr "Importer sauv. Vita/iOS"
+msgid "Choose Archive"
+msgstr "Choisir une archive"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr ""
+"Choisir l'export déchiffré des sauvegardes Vita/iOS en .zip, .7z ou .rar. Les sauvegardes existantes seront mises de côté."
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -135,6 +141,10 @@ msgid ""
 "Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr ""
 "Choisir l'export déchiffré des sauvegardes Vita/iOS. Les sauvegardes existantes seront mises de côté."
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita/iOS Saves"
+msgstr "Importer sauv. Vita/iOS"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -1209,6 +1219,10 @@ msgstr "Importer maintenant ?"
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
 msgstr "Échec de l'importation : {0}"
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
+msgstr "Impossible d'ouvrir le sélecteur de fichier : {0}"
 
 #: src/platform/vita_import_ui.hpp
 msgid "Cannot open the folder picker: {0}"

@@ -119,7 +119,12 @@ msgid ""
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita/iOS Saves"
+msgid "Choose Archive"
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -129,6 +134,10 @@ msgstr ""
 #: src/app/scene_fx.cpp
 msgid ""
 "Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita/iOS Saves"
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -1135,6 +1144,10 @@ msgstr ""
 
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
+msgstr ""
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
 msgstr ""
 
 #: src/platform/vita_import_ui.hpp
